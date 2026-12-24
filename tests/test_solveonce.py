@@ -28,3 +28,41 @@ def test_unrelated_incident_not_reused():
     other = app.handle("Disk full, no space left on log volume", "INC-2")
     assert other["reused_memory"] is False
     assert other["key"] == "disk-full"
+
+def test_threshold_blocks_weak_match():
+    app = offline(); app.threshold = 0.99
+    app.handle("connection pool exhausted", "INC-1")
+    again = app.handle("connection pool exhausted again", "INC-2")
+    assert again["reused_memory"] is False
+
+def test_key_mismatch_rejected():
+    import json
+    app = offline(); app.threshold = 0.01
+    stored = {"key": "disk-full", "root_cause": "x", "fix": "y", "verification": "z"}
+    app.meko._fallback = [{"memory": "connection pool exhausted SOLVEONCE_JSON:" + json.dumps(stored), "metadata": {}, "id": "local-1"}]
+    r = app.handle("connection pool exhausted too many connections", "INC-2")
+    assert r["reused_memory"] is False and r["key"] == "db-pool-exhaustion"
+    assert any(t["action"] == "reuse-rejected-key-mismatch" for t in r["decision_trace"])
+
+def test_fallback_is_labelled():
+    app = offline()
+    r = app.handle("TLS certificate expired", "INC-1")
+    assert r["memory_source"] == "local-fallback"
+    assert r["decision_trace"][-1]["source"] == "local-fallback"
+
+def test_unknown_escalates():
+    r = offline().handle("quantum flux capacitor humming", "INC-9")
+    assert r["key"] == "unknown" and r["reused_memory"] is False
+    assert r["agent_steps"] == 8
+
+def test_trace_and_tokens_on_reuse():
+    app = offline()
+    app.handle("queue backlog consumer lag dead letter", "INC-1")
+    r = app.handle("queue backlog consumer lag again", "INC-2")
+    assert r["reused_memory"] is True
+    assert r["est_tokens"] == 350 and r["agent_steps"] == 2
+    assert [t["agent"] for t in r["decision_trace"]] == ["triage", "reviewer"]
+
+def test_fingerprint_stable():
+    from solveonce.agents import fingerprint
+    assert fingerprint("Pool Exhausted!") == fingerprint("exhausted pool")

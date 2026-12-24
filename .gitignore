@@ -1,4 +1,5 @@
-.solveonce-memory.json
 __pycache__/
 *.pyc
-.env
+.solveonce-memory.json
+assets/solveonce-source.zip
+assets/_video/

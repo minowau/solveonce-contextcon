@@ -1,0 +1,31 @@
+1
+00:00:00,000 --> 00:00:12,000
+SolveOnce — Never Solve It Twice. Three agents share one Meko memory.
+
+2
+00:00:12,000 --> 00:00:24,000
+The problem: the same incident gets solved again and again, burning tokens and time.
+
+3
+00:00:24,000 --> 00:00:36,000
+Triage searches Meko, Reviewer gates reuse, Resolver solves only on a miss.
+
+4
+00:00:36,000 --> 00:00:48,000
+Meko is the context layer: one governed datapack, searchable over REST and MCP.
+
+5
+00:00:48,000 --> 00:01:00,000
+First incident solved fresh and remembered; paraphrased repeats are reused with a trace.
+
+6
+00:01:00,000 --> 00:01:12,000
+30 synthetic incidents, real Meko: 20/20 repeats reused, estimated tokens down 56.9%.
+
+7
+00:01:12,000 --> 00:01:24,000
+Safe reuse needs score plus key match. Mismatch escalates; zero false reuses.
+
+8
+00:01:24,000 --> 00:01:36,000
+Run Meko, run the dashboard, replay the benchmark. The second time should be free.
