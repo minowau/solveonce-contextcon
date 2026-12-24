@@ -9,7 +9,7 @@ external translation service — swap `normalize()` for an MT model and the
 memory contract is unchanged.
 """
 from __future__ import annotations
-import re
+import re, unicodedata
 
 # (phrase, canonical English signal, language)
 LEXICON = [
@@ -89,15 +89,33 @@ _STOP = {
     "hi": "hai nahi ho gaya gayi me ke baad bahut".split(),
 }
 
+def _fold(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", s.lower())
+                   if not unicodedata.combining(c))
+
+def _tokens(s: str) -> list[str]:
+    stops = {w for v in _STOP.values() for w in v}
+    return [t for t in re.findall(r"[a-z0-9]+", _fold(s)) if t not in stops]
+
+def _phrase_matches(phrase: str, low: str, text_tokens: list[str]) -> bool:
+    # Exact, or accent/stopword-tolerant: "le pool de connexions est
+    # épuisé" matches lexicon "pool de connexions épuisé".
+    if phrase in low:
+        return True
+    pt = _tokens(phrase)
+    return bool(pt) and any(text_tokens[i:i + len(pt)] == pt
+                            for i in range(len(text_tokens) - len(pt) + 1))
+
 def normalize(text: str, language: str | None = None) -> dict:
     """Detect language + append canonical signals for Meko search/classify."""
     low = text.lower()
+    text_tokens = _tokens(text)
     votes: dict[str, int] = {}
     matched, canonical_bits = [], []
     if re.search(r"[\u0900-\u097F]", text):
         votes["hi"] = votes.get("hi", 0) + 3
     for phrase, canonical, lang in LEXICON:
-        if phrase in low:
+        if _phrase_matches(phrase, low, text_tokens):
             votes[lang] = votes.get(lang, 0) + 3
             matched.append(phrase)
             if canonical not in canonical_bits:

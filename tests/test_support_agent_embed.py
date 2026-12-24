@@ -16,6 +16,8 @@ def test_multilingual_normalize_and_reply():
     for text, lang in [("database connection pool khatm ho gaya", "hi"),
                        ("El pool de conexiones agotado", "es"),
                        ("Pool de connexions épuisé", "fr"),
+                       ("le pool de connexions est épuisé", "fr"),
+                       ("le pool de connexions est epuise", "fr"),
                        ("Verbindungspool erschöpft", "de"),
                        ("Pool de conexões esgotado", "pt")]:
         n = normalize(text)
