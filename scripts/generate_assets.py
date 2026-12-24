@@ -17,15 +17,15 @@ SLIDES = [
   "Hi, I am Prabhas. This is SolveOnce, built for ContextCon Challenge 2, Never Solve It Twice. Three agents share one Meko memory, so an incident is solved once and its verified fix is reused forever."),
  ("The problem", "• Same incident, solved again and again\n• Every repeat burns tokens, time and on-call attention\n• Agent memory today is per-tool, per-session, forgotten\n• Reuse without a guard is dangerous: stale fixes get applied blindly",
   "The problem: support and on-call agents keep re-deriving the same fix for the same incident. Every repeat burns tokens and time. And naive reuse is dangerous, because a stale fix can be applied where it does not fit."),
- ("Three agents, one memory", "TRIAGE  →  searches Meko before solving\nREVIEWER  →  approves reuse only if score + key match\nRESOLVER  →  solves on a miss, writes the fix back to Meko\n\nEvery step returns a decision trace you can replay.",
+ ("Tier-1 → specialist → human", "TIER-1 TRIAGE  →  searches Meko memory+KB before solving\nSPECIALIST  →  solves fresh/ambiguous once, with packet\nHUMAN  →  unknown escalates; human fix flows back to Meko\n\nOnly human-approved fixes are remembered. Trace replays all.",
   "SolveOnce has three agents on one shared Meko datapack. Triage searches Meko before anyone solves. The Reviewer approves reuse only when the relevance score is confident and the incident key matches. The Resolver solves only on a miss, then writes the verified fix back to Meko."),
  ("Meko is the context layer", "• One governed datapack: solveonce-incidents\n• context_search + memory_add + conversations\n• Knowledge runbooks + versioned artifacts\n• Human approve/edit/reject → memory_promote learning\n• Second MCP client proof on same datapack",
   "Meko is not an add-on here, it is the context layer. One governed datapack holds every resolution. Context search runs before solving, memory add stores root cause, fix and verification with metadata, and the same datapack is reachable over MCP by any other agent."),
- ("Watch it remember", "INC-001  connection pool exhausted  →  SOLVED FRESH + remembered\nINC-011  pool exhausted again, paraphrased  →  ♻ REUSED, score 0.77\nINC-021  too many connections during sale  →  ♻ REUSED, score 0.72\n\nSame fix. No re-derivation. Trace shows who approved it.",
+ ("One agent learns, another reuses", "support-bot: Hindi ticket → human approves → Meko remembers\nwebsite-widget: same issue in Spanish → ♻ Tier-1 reuse + executes\nAny site: <script src=.../widget.js> — two lines to embed\nSDK · REST · React · MCP · CLI — anyone/anything can use it",
   "Here is the flow. The first pool exhaustion incident is solved fresh and remembered. When it returns paraphrased, Triage finds it in Meko with a score of zero point seven seven, the Reviewer approves, and the verified fix is reused. No re-derivation."),
- ("Measured: synthetic data, real Meko", f"30 incidents · 10 unique · 20 repeats\n{metrics['reused_from_memory']}/20 repeats reused · {metrics['reuse_rate_pct']}% reuse overall\nRepeat scores 0.66–0.85 vs ≤0.32 for new incidents\nEst. tokens {metrics['est_tokens_baseline_no_memory']:,} → {metrics['est_tokens_solveonce']:,}  (−{metrics['est_token_saving_pct']}%, synthetic cost model)\nAgent steps {metrics['agent_steps_baseline']} → {metrics['agent_steps_solveonce']}",
+ ("Proof pakka: synthetic data, real Meko", "30 tickets · human-approved first solves · 20/20 repeats reused\nFirst → repeat latency 7,585 → 4,718 ms (measured)\nAvg tokens 2,400 → 120 · steps 6 → 1 (labelled model)\n6/6 multilingual repeats reused · grouping 12 → 7 known issues",
   "Measured on synthetic data against real Meko: thirty incidents, ten unique, twenty repeats. All twenty repeats were reused. Repeat scores were zero point six six to zero point eight five, while new incidents scored below zero point three two. Estimated tokens fell by about fifty seven percent under a labelled synthetic cost model."),
- ("Safe reuse, full audit", "• Human approves before anything is remembered\n• Threshold 0.45 + incident-key match required\n• Mismatch → escalate, never blind-apply\n• Decision trace + Meko conversation audit\n• Zero false reuses in the benchmark",
+ ("Safe reuse, full audit", "• Search memory+KB before solving — asserted in trace\n• Fused confidence + key match; zero false reuse\n• Copilot brief + reply in the ticket's language\n• Known-issue grouping links duplicates\n• Decision trace + Meko conversation audit",
   "Reuse is safe by design. It needs both a confident score and a matching incident key. A mismatch escalates to a fresh solve instead of blindly applying an old fix. Every decision leaves a trace, and the benchmark had zero false reuses."),
  ("Run it", "meko start\npython3 app.py        →  dashboard on :8099\npython3 scripts/benchmark.py\n\ngithub.com/minowau/solveonce-contextcon\nSolveOnce — because the second time should be free.",
   "It runs with Meko locally and a Python standard library dashboard. The code, benchmark and metrics are public on GitHub. SolveOnce: because the second time should be free. Thank you."),
@@ -45,10 +45,12 @@ def slide(i, title, body):
     return img
 
 def main():
+    import sys
     imgs = [slide(i, t, b) for i, (t, b, _) in enumerate(SLIDES)]
     for i, im in enumerate(imgs): im.save(ASSETS / f"slide-{i+1}.png")
     imgs[0].save(ASSETS / "solveonce-presentation.pdf", save_all=True, append_images=imgs[1:])
     print("PDF + slides done")
+    if "--deck-only" in sys.argv: return
     # Demo video: narrated if edge-tts exists
     work = ASSETS / "_video"; work.mkdir(exist_ok=True)
     segments = []

@@ -145,7 +145,7 @@ def reuse_confidence(semantic: float, resonance_score: float, detector_fired: bo
 # --- 1. SDO: playbook + detector -------------------------------------------
 def compile_detector(record: dict) -> dict:
     """Distill an approved resolution into a zero-token detector predicate."""
-    must, guards = SIGNALS.get(record["key"], ([record["key"]], []))
+    must, guards = SIGNALS.get(record["key"], (record.get("detector_terms") or [record["key"]], []))
     return {"key": record["key"], "must_any": must, "negative_guards": guards,
             "playbook": record["fix"], "verification": record["verification"],
             "compiled_from": record.get("first_seen_id"), "version": record.get("version", 1)}

@@ -24,6 +24,40 @@ resolution is solved once and reused forever:
 Every handling returns a decision trace: who searched, what scored, who
 approved reuse or solved fresh. That is the audit story judges can replay.
 
+## Embed it anywhere (the reusable agent)
+
+Give it a ticket/task in any language — it searches shared memory,
+reuses a verified fix or escalates, executes through your tools, and
+every approved fix teaches every other agent/site.
+
+```html
+<!-- any website, two lines -->
+<script src="https://YOUR-HOST/widget.js" data-api="https://YOUR-HOST"></script>
+```
+```python
+from solveonce import SolveOnceAgent
+agent = SolveOnceAgent(name="support-bot", require_human=True)
+agent.register_tool("apply_fix", my_real_fix_function, mutating=True)
+agent.run("database connection pool khatm ho gaya")  # Hindi in, fix out
+```
+
+Widget + React component + Python SDK (`pip install git+…`) + REST API
+(CORS) + MCP + CLI: **[docs/embed.md](docs/embed.md)** ·
+live other-website demo at `/embed-demo` · cross-agent learning demo
+`scripts/demo_embed.py`.
+
+**Proof pakka** ([docs/PROOF.md](docs/PROOF.md), real Meko, asserted):
+30 tickets, human-approved first solves, **20/20 repeats reused**,
+first→repeat latency **7,585→4,718 ms measured**, avg tokens
+2,400→120 and steps 6→1 (labelled model), 6/6 multilingual repeats
+reused, human-escalation fix learned, 12 tickets grouped into 7 known
+issues. Requirement map: [docs/challenge2-checklist.md](docs/challenge2-checklist.md).
+
+Tier-1 triage auto-resolves known issues → Tier-2 specialist solves
+fresh/ambiguous → Tier-3 human takes unknown, and the human fix flows
+back into Meko. Every result carries route, customer reply in the
+ticket's language, a support-copilot brief and the decision trace.
+
 ## Architecture
 
 ![SolveOnce architecture](assets/architecture.png)
@@ -54,7 +88,9 @@ meko start
 # 2. SolveOnce (Python 3.10+, stdlib only)
 python3 app.py            # dashboard: http://127.0.0.1:8099
 python3 scripts/benchmark.py
-python3 -m pytest tests -q   # 24 tests incl. research + ablation
+python3 -m pytest tests -q   # 30 tests incl. research, ablation, embed
+python3 scripts/proof.py        # Challenge-2 proof pakka (docs/PROOF.md)
+python3 scripts/demo_embed.py   # one agent learns, another reuses
 python3 scripts/realworld_test.py  # live fault-injection recovery test
 ```
 
@@ -157,7 +193,7 @@ labelled, not production users).
 |---|---:|---|
 | Use of Meko | 30% | `context_search`, `memory_add`, conversations, knowledge runbooks, artifacts, `memory_promote` learning, metrics, second-MCP-client proof ([guide](docs/meko-mcp.md), [proof](docs/mcp-proof.json)) |
 | Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −63.0% labelled synthetic model |
-| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 24 tests + CI |
+| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 30 tests + CI |
 | Innovation | 15% | Six-paper composition: SDO detectors + OpsMem resonance + REM lifecycle + ReasoningBank failure lessons + AWM workflows + G-Memory tiers ([docs/research.md](docs/research.md)) |
 | Presentation | 10% | Dashboard, captioned 96s demo, deck, metrics chart + table |
 
@@ -165,7 +201,11 @@ labelled, not production users).
 
 ```
 app.py                  dashboard + JSON API (stdlib http.server)
-solveonce/agents.py     Triage / Reviewer / Resolver + synthetic playbook
+solveonce/agents.py     Tier-1 triage / specialist / human + memory contract
+solveonce/agent.py      SolveOnceAgent SDK (tools, execution, approval gates)
+solveonce/support.py    routing, known-issue grouping, copilot brief
+solveonce/i18n.py       multilingual shared memory (hi/es/fr/de/pt)
+embed/                  widget.js, React component, other-website example
 solveonce/meko_client.py  Meko REST client (+ labelled offline fallback)
 data/incidents.json     synthetic benchmark set (30 incidents)
 scripts/benchmark.py    reproducible benchmark -> assets/metrics.json

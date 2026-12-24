@@ -7,9 +7,11 @@
 import json, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from solveonce import SolveOnce
+from solveonce import SolveOnce, SolveOnceAgent
 
 APP = SolveOnce()
+AGENT = SolveOnceAgent(name="website-agent")
+AGENT.brain = APP  # one shared brain/memory for dashboard + widget + API
 ROOT = Path(__file__).parent
 HISTORY = []
 
@@ -23,7 +25,7 @@ button{background:#6c5cff;color:#fff;border:0;padding:13px 22px;border-radius:12
 .stat b{font-size:28px;display:block}</style></head><body><main>
 <h1>SolveOnce</h1><p class=sub>Never solve it twice. Triage, Resolver and Reviewer agents share one
 <b>Meko</b> datapack — the second time an incident appears, the verified fix is reused, not re-derived.
-ContextCon: Remember Everything · Challenge 2.</p>
+ContextCon Challenge 2 · Tier-1 triage → specialist → human · multilingual · embeddable widget at /widget.js, demo other-website at /embed-demo.</p>
 <div class=stats id=stats></div>
 <p><textarea id=inc>Checkout API failing: database connection pool exhausted, too many connections waiting</textarea></p>
 <button onclick=run()>Handle incident</button>
@@ -53,15 +55,32 @@ async function demo(){const d=await j('/api/demo',{method:'POST'});show(d.last);
 stats()</script></main></body></html>"""
 
 class H(BaseHTTPRequestHandler):
+    def _cors(self):
+        # Embeddable on any website: widget calls cross-origin.
+        self.send_header("Access-Control-Allow-Origin", os.getenv("SOLVEONCE_CORS", "*"))
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
     def _json(self, obj):
         body = json.dumps(obj).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json")
+        self._cors()
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_OPTIONS(self):
+        self.send_response(204); self._cors(); self.end_headers()
     def _authed(self):
         tok = os.getenv("SOLVEONCE_TOKEN")
         return not tok or self.headers.get("Authorization") == f"Bearer {tok}"
     def do_GET(self):
-        if self.path == "/manifest.json":
+        if self.path == "/widget.js":
+            body = (ROOT / "embed/solveonce-widget.js").read_bytes()
+            self.send_response(200); self.send_header("Content-Type", "application/javascript")
+            self._cors(); self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+        elif self.path == "/embed-demo":
+            body = (ROOT / "embed/example-other-website.html").read_bytes()
+            self.send_response(200); self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path == "/manifest.json":
             self._json({"name":"SolveOnce","short_name":"SolveOnce","start_url":"/",
                         "display":"standalone","background_color":"#0b1020","theme_color":"#0b1020","icons":[]})
         elif self.path == "/api/meko-coverage":
@@ -89,6 +108,26 @@ class H(BaseHTTPRequestHandler):
             iid = payload.get("incident_id", "")
             r = (APP.approve(iid, edited_fix=payload.get("edited_fix") or None)
                  if self.path == "/api/approve" else APP.reject(iid, reason=payload.get("reason", "")))
+            if "error" not in r: HISTORY.append(r)
+            self._json(r)
+        elif self.path == "/api/agent/run":
+            # Embeddable agent API: give it a ticket/task, it does it.
+            r = AGENT.run(payload.get("task") or payload.get("incident", ""),
+                          payload.get("ticket_id") or f"INC-{len(HISTORY)+1:03d}",
+                          language=payload.get("language"),
+                          channel=payload.get("channel", "api"),
+                          execute=payload.get("execute", "auto"),
+                          approved=bool(payload.get("approved")),
+                          context=payload.get("context"))
+            HISTORY.append(r); self._json(r)
+        elif self.path == "/api/group":
+            self._json(APP.group(payload.get("tickets", [])))
+        elif self.path == "/api/human-resolve":
+            r = AGENT.human_resolve_and_run(payload.get("incident_id", ""),
+                                            payload.get("fix", ""),
+                                            payload.get("root_cause", ""),
+                                            payload.get("verification", ""),
+                                            key=payload.get("key"))
             if "error" not in r: HISTORY.append(r)
             self._json(r)
         elif self.path == "/api/demo":

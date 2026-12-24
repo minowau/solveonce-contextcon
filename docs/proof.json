@@ -1,0 +1,333 @@
+{
+  "challenge": "ContextCon Challenge 2: Never Solve It Twice",
+  "memory_source": "meko",
+  "meko_health": {
+    "meko": true,
+    "base": "http://127.0.0.1:7777",
+    "datapack": "solveonce-proof-1798148094",
+    "datapack_id": "d3fc0085-c261-4ba4-ac0a-911beb0817c8"
+  },
+  "dataset": "synthetic: 30 core tickets (10 first-time, 20 repeats) + 6 multilingual repeats + human-escalation pair + 12 grouping tickets",
+  "first_time": {
+    "tickets": 10,
+    "avg_latency_ms_measured": 7585,
+    "total_latency_ms_measured": 75852,
+    "avg_est_tokens_model": 2400,
+    "total_est_tokens_model": 24000,
+    "avg_agent_steps_model": 6.0,
+    "total_agent_steps_model": 60,
+    "est_resolution_minutes_model": 450
+  },
+  "repeat": {
+    "tickets": 20,
+    "avg_latency_ms_measured": 4718,
+    "total_latency_ms_measured": 94356,
+    "avg_est_tokens_model": 120,
+    "total_est_tokens_model": 2400,
+    "avg_agent_steps_model": 1.0,
+    "total_agent_steps_model": 20,
+    "est_resolution_minutes_model": 100
+  },
+  "improvement_repeat_vs_first": {
+    "avg_latency_pct_faster_measured": 37.8,
+    "avg_est_tokens_pct_cheaper_model": 95.0,
+    "avg_steps_pct_fewer_model": 83.3,
+    "est_resolution_minutes_first10_model": 450,
+    "est_resolution_minutes_repeat20_model": 100
+  },
+  "multilingual": [
+    {
+      "id": "INC-ML1",
+      "language": "hi",
+      "reused": true,
+      "key": "db-pool-exhaustion"
+    },
+    {
+      "id": "INC-ML2",
+      "language": "es",
+      "reused": true,
+      "key": "db-pool-exhaustion"
+    },
+    {
+      "id": "INC-ML3",
+      "language": "fr",
+      "reused": true,
+      "key": "db-pool-exhaustion"
+    },
+    {
+      "id": "INC-ML4",
+      "language": "de",
+      "reused": true,
+      "key": "db-pool-exhaustion"
+    },
+    {
+      "id": "INC-ML5",
+      "language": "pt",
+      "reused": true,
+      "key": "db-pool-exhaustion"
+    },
+    {
+      "id": "INC-ML6",
+      "language": "hi",
+      "reused": true,
+      "key": "disk-full"
+    }
+  ],
+  "human_escalation": {
+    "first_route": {
+      "tier": 3,
+      "agent": "human-specialist",
+      "action": "human-escalation",
+      "reason": "no confident memory or playbook match; human fix will be remembered"
+    },
+    "remembered": "remembered",
+    "repeat_reused": true,
+    "repeat_route": {
+      "tier": 1,
+      "agent": "tier1-triage",
+      "action": "auto-resolve-known-issue",
+      "reason": "verified fix reused from Meko memory"
+    }
+  },
+  "grouping": {
+    "tickets": 12,
+    "known_issues": 7,
+    "duplicates_linked": 5,
+    "est_tokens_avoided_model": 11100,
+    "groups": [
+      {
+        "known_issue": "db-pool-exhaustion",
+        "ticket_ids": [
+          "GRP-01",
+          "GRP-02",
+          "GRP-03",
+          "GRP-04"
+        ],
+        "languages": [
+          "en",
+          "es",
+          "hi"
+        ],
+        "representative": "Checkout failing: connection pool exhausted",
+        "signals": [
+          "connection pool",
+          "pool exhausted"
+        ],
+        "count": 4,
+        "duplicates_linked": 3,
+        "est_tokens_avoided": 6660,
+        "action": "link duplicates to known issue; solve once"
+      },
+      {
+        "known_issue": "disk-full",
+        "ticket_ids": [
+          "GRP-05",
+          "GRP-06"
+        ],
+        "languages": [
+          "en",
+          "es"
+        ],
+        "representative": "Disk full, no space on log volume",
+        "signals": [
+          "disk full",
+          "no space"
+        ],
+        "count": 2,
+        "duplicates_linked": 1,
+        "est_tokens_avoided": 2220,
+        "action": "link duplicates to known issue; solve once"
+      },
+      {
+        "known_issue": "tls-expiry",
+        "ticket_ids": [
+          "GRP-07",
+          "GRP-08"
+        ],
+        "languages": [
+          "en",
+          "fr"
+        ],
+        "representative": "TLS certificate expired on webhook",
+        "signals": [
+          "tls",
+          "certificate"
+        ],
+        "count": 2,
+        "duplicates_linked": 1,
+        "est_tokens_avoided": 2220,
+        "action": "link duplicates to known issue; solve once"
+      },
+      {
+        "known_issue": "queue-backlog",
+        "ticket_ids": [
+          "GRP-09"
+        ],
+        "languages": [
+          "en"
+        ],
+        "representative": "Queue backlog, consumer lag growing",
+        "signals": [
+          "queue",
+          "backlog",
+          "consumer lag"
+        ],
+        "count": 1,
+        "duplicates_linked": 0,
+        "est_tokens_avoided": 0,
+        "action": "single ticket; normal triage"
+      },
+      {
+        "known_issue": "rate-limit",
+        "ticket_ids": [
+          "GRP-10"
+        ],
+        "languages": [
+          "en"
+        ],
+        "representative": "429 rate limit from provider",
+        "signals": [
+          "rate limit",
+          "429"
+        ],
+        "count": 1,
+        "duplicates_linked": 0,
+        "est_tokens_avoided": 0,
+        "action": "single ticket; normal triage"
+      },
+      {
+        "known_issue": "oom-leak",
+        "ticket_ids": [
+          "GRP-11"
+        ],
+        "languages": [
+          "en"
+        ],
+        "representative": "Worker OOM killed, heap leak",
+        "signals": [
+          "oom",
+          "heap"
+        ],
+        "count": 1,
+        "duplicates_linked": 0,
+        "est_tokens_avoided": 0,
+        "action": "single ticket; normal triage"
+      },
+      {
+        "known_issue": "dns-stale",
+        "ticket_ids": [
+          "GRP-12"
+        ],
+        "languages": [
+          "en"
+        ],
+        "representative": "DNS NXDOMAIN for api host",
+        "signals": [
+          "dns",
+          "nxdomain"
+        ],
+        "count": 1,
+        "duplicates_linked": 0,
+        "est_tokens_avoided": 0,
+        "action": "single ticket; normal triage"
+      }
+    ]
+  },
+  "copilot_sample": {
+    "summary": "INC-011 \u00b7 db-pool-exhaustion \u00b7 reused \u00b7 memory score 0.505 \u00b7 source meko",
+    "suggested_reply": "This is a known issue (db-pool-exhaustion). Verified fix: Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%. We are applying it now and will confirm: Load test at peak concurrency: zero pool-wait timeouts for 30 min.",
+    "internal_note": "Root cause: Pool size below peak concurrency; leaked connections from unclosed cursors. Fix: Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%. Verify: Load test at peak concurrency: zero pool-wait timeouts for 30 min.",
+    "next_action": "auto-resolve-known-issue",
+    "guardrail": "Do not apply if signals/key do not match this ticket; reject instead \u2014 rejection feedback is learned too.",
+    "evidence": [
+      "detector:sdo.detector-fired",
+      "triage:meko.context_search",
+      "reviewer:reuse-approved",
+      "system:meko.conversation_add_message",
+      "system:meko.track_token_usage"
+    ]
+  },
+  "meko_surfaces_in_trace": [
+    "approval-requested",
+    "approved",
+    "meko.artifact_get-verify",
+    "meko.artifact_put",
+    "meko.context_search",
+    "meko.conversation_add_message",
+    "meko.conversation_create",
+    "meko.expanded-retrieval",
+    "meko.knowledgebase_search",
+    "meko.knowledgebase_upload+document_status",
+    "meko.memory_promote-learning",
+    "meko.memory_search",
+    "meko.track_token_usage",
+    "reuse-approved",
+    "reuse-rejected-key-mismatch",
+    "sdo.detector-compiled+awm.workflow-induced",
+    "sdo.detector-fired",
+    "solved+meko.memory_add"
+  ],
+  "checks": [
+    {
+      "check": "30 tickets handled (10 first + 20 repeats)",
+      "pass": true,
+      "detail": "first=10 repeats=20"
+    },
+    {
+      "check": "only human-approved fixes remembered (pending probe not reused)",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "20/20 repeats reused",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "search memory+KB before solving on every ticket",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "repeats routed Tier-1",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "multilingual repeats reuse shared memory (>=5/6)",
+      "pass": true,
+      "detail": "[('hi', True, 'db-pool-exhaustion'), ('es', True, 'db-pool-exhaustion'), ('fr', True, 'db-pool-exhaustion'), ('de', True, 'db-pool-exhaustion'), ('pt', True, 'db-pool-exhaustion'), ('hi', True, 'disk-full')]"
+    },
+    {
+      "check": "customer replies in ticket language",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "unknown escalates to human with specialist packet",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "human escalation fix remembered + promoted",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "check": "repeat of human-fixed issue reuses at Tier-1",
+      "pass": true,
+      "detail": "human-a57165ce4297"
+    },
+    {
+      "check": "grouping links duplicates (12 tickets -> <=8 known issues)",
+      "pass": true,
+      "detail": "issues=7 dup=5"
+    },
+    {
+      "check": "copilot brief complete",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "honesty": "Reuse/routing/latency measured in this run. Tokens, steps and resolution minutes are a labelled synthetic model (fresh 2400 tok/6 steps/~45min; reuse 120-350 tok/1-2 steps/~5min), not measured LLM usage. Dataset is synthetic."
+}

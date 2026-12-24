@@ -1,14 +1,19 @@
-"""Three agents, one Meko datapack. Never solve the same incident twice.
+"""Support agents, one Meko datapack. Never solve the same incident twice.
 
-Triage   -> searches Meko before anyone spends tokens solving.
-Resolver -> solves only on a memory miss, then writes the verified fix back.
-Reviewer -> checks a reused fix still fits the new incident's fingerprint;
-            a stale/partial match is escalated, never blindly applied.
+Tier-1 Triage -> searches Meko memory + knowledge base before any solving;
+                 known issues auto-resolve from the verified fix.
+Reviewer      -> approves reuse only on fused confidence + key agreement.
+Specialist    -> solves fresh/ambiguous tickets once (Resolver), with a
+                 diagnostic packet; only human-approved fixes are remembered.
+Human         -> unknown tickets escalate with full context; the human fix
+                 flows back into Meko, so the next repeat is Tier-1.
+Multilingual tickets are normalised to canonical signals first, so one
+approved fix is shared across languages, agents and devices.
 """
 from __future__ import annotations
 import hashlib, json, re, time
 from .meko_client import MekoClient
-from . import research
+from . import i18n, research, support
 
 # Deterministic synthetic resolver: stands in for an LLM/tool-using agent so
 # the benchmark is reproducible. Swap `solve()` for any model; the memory
@@ -93,11 +98,20 @@ class SolveOnce:
         self.detectors = []  # SDO detectors compiled from approved resolutions
         self._conv = None
 
-    def handle(self, incident: str, incident_id="INC-?", require_human=False) -> dict:
+    def handle(self, incident: str, incident_id="INC-?", require_human=False,
+               language=None, channel="api") -> dict:
         """require_human=True: a fresh solve is only *proposed*; nothing is
         written to Meko until approve() — the human learns the system.
         Benchmark/demo use auto-approval, labelled in the trace."""
         t0 = time.time(); trace = []
+        original_incident = incident
+        norm = i18n.normalize(incident, language)
+        incident = norm["canonical"]
+        self._lang, self._channel, self._original = norm["language"], channel, original_incident
+        if norm["language"] != "en" or norm["matched_phrases"]:
+            trace.append({"agent": "tier1-triage", "action": "i18n.normalize-to-canonical",
+                          "language": norm["language"], "matched": norm["matched_phrases"],
+                          "shared_memory_across_languages": norm["shared_memory"]})
         if self._conv is None:
             conv = self.meko.start_conversation("SolveOnce incident handling")
             self._conv = conv.get("conversation_id")
@@ -121,6 +135,8 @@ class SolveOnce:
                       "buckets": {k: len(buckets.get(k) or []) for k in
                                   ("memory", "knowledge_base", "conversation")},
                       "match_quality": buckets.get("match_quality"),
+                      "searched_memory_and_kb_before_solving": True,
+                      "language": norm["language"], "channel": channel,
                       "device": getattr(self.meko, "device_id", None)})
         # Promoted memories leave private memory and live in the knowledge
         # bucket, so triage must parse every context_search bucket.
@@ -195,20 +211,25 @@ class SolveOnce:
                 # Detector compiled on another device/session, stored in
                 # the Meko record: revive it here (any-device reuse).
                 det = research.run_detector(c["record"]["detector"], incident)
+            # Human-learned families have no playbook key: a stored detector
+            # matching >=2 incident terms is the key agreement for them.
+            key_agrees = current["key"] == k or (
+                current["key"] == "unknown" and det.get("fired")
+                and len(det.get("matched") or []) >= 2)
             conf = research.reuse_confidence(
                 c["score"], res["resonance"], bool(det.get("fired")),
-                current["key"] == k, len(c["buckets"]),
+                key_agrees, len(c["buckets"]),
                 res["usefulness"], bool(det.get("guards_tripped")), margin)
             ranked_cands.append({**c, "key": k, "resonance": res, "conf": conf,
-                                 "detector": det})
+                                 "detector": det, "key_agrees": key_agrees})
         ranked_cands.sort(key=lambda c: -c["conf"]["confidence"])
         best = ranked_cands[0]["record"] if ranked_cands else None
         best_score = ranked_cands[0]["score"] if ranked_cands else 0.0
         chosen = None
         for c in ranked_cands:
-            legacy = c["score"] >= self.threshold and current["key"] == c["key"]
+            legacy = c["score"] >= self.threshold and c["key_agrees"]
             fused = (c["conf"]["confidence"] >= max(0.52, self.threshold) and c["score"] >= 0.12
-                     and current["key"] == c["key"]  # detector corroborates, never substitutes for key agreement
+                     and c["key_agrees"]  # detector corroborates; for human-learned keys it is the agreement
                      and not c["detector"].get("guards_tripped"))
             if legacy or fused:
                 chosen = c; break
@@ -238,7 +259,7 @@ class SolveOnce:
                       "phase_card":best.get("phase_card") or research.phase_card(best),
                       "workflow":best.get("workflow") or research.induce_workflow(best),
                       "recall_tier":tier})
-            return r
+            return self._finish(r, margin)
         if ranked_cands:
             top = ranked_cands[0]
             trace.append({"agent": "reviewer", "action": "reuse-rejected-key-mismatch"
@@ -247,7 +268,9 @@ class SolveOnce:
                           "failure_lesson": research.lesson(top["record"], "failure", "key mismatch / low confidence")})
         # 3. Resolver: solve once; a human approves before it is remembered
         sol = solve(incident)
-        record = {**sol, "incident": incident, "fingerprint": fingerprint(incident),
+        record = {**sol, "incident": incident, "original_incident": original_incident,
+                  "language": norm["language"], "channel": channel,
+                  "fingerprint": fingerprint(incident),
                   "first_seen_id": incident_id, "version": 1}
         if require_human:
             self.pending[incident_id] = {"record": record, "trace": trace, "t0": t0,
@@ -255,15 +278,21 @@ class SolveOnce:
             trace.append({"agent":"human","action":"approval-requested","key":sol["key"]})
             r = self._result(incident_id, incident, record, reused=False,
                              score=best_score, trace=trace, t0=t0, steps=sol["steps"])
-            r["status"] = "pending-human-approval"; return r
+            r["status"] = "pending-human-approval"; return self._finish(r, margin)
         if sol["key"] == "unknown":
             # Never poison shared memory with an unresolved escalation.
-            trace.append({"agent":"reviewer","action":"escalated-not-remembered"})
+            # It stays pending so the human fix can flow back via
+            # human_resolve() and be remembered (learn from people).
+            trace.append({"agent":"specialist","action":"escalated-to-human-with-packet"})
+            self.pending[incident_id] = {"record": record, "trace": trace, "t0": t0,
+                                         "score": best_score, "status": "escalated-awaiting-human"}
             r = self._result(incident_id, incident, record, reused=False,
                              score=best_score, trace=trace, t0=t0, steps=sol["steps"])
-            r["status"] = "escalated-not-remembered"; return r
+            r["status"] = "escalated-not-remembered"
+            r["specialist_packet"] = support.specialist_packet(original_incident, sol["key"], candidates)
+            return self._finish(r, margin)
         trace.append({"agent":"human","action":"auto-approved-benchmark-mode"})
-        return self._remember(incident_id, record, trace, best_score, t0)
+        return self._finish(self._remember(incident_id, record, trace, best_score, t0), margin)
 
     def _remember(self, incident_id, record, trace, score, t0):
         record = research.enrich(record, record["incident"], trace)
@@ -280,6 +309,7 @@ class SolveOnce:
                                              "fingerprint": record["fingerprint"],
                                              "device_id": getattr(self.meko,"device_id",None),
                                              "device_kind": getattr(self.meko,"device_kind",None),
+                                             "language": record.get("language", "en"),
                                              "version": record.get("version",1)})
         trace.append({"agent": "resolver", "action": "solved+meko.memory_add",
                       "key": sol["key"], "source": saved["source"]})
@@ -322,12 +352,17 @@ class SolveOnce:
         item = self.pending.pop(incident_id, None)
         if not item: return {"error": "no pending proposal", "incident_id": incident_id}
         record = item["record"]
+        if record["key"] == "unknown" and not edited_fix:
+            self.pending[incident_id] = item
+            return {"error": "escalated ticket needs a human fix: use human_resolve()",
+                    "incident_id": incident_id}
         if edited_fix:
             record = {**record, "fix": edited_fix, "version": record.get("version",1)+1,
                       "edited_by": approver}
+        self._lang, self._original = record.get("language","en"), record.get("original_incident", record["incident"])
         item["trace"].append({"agent":"human","action":"approved"+("-with-edit" if edited_fix else ""),
                               "approver": approver})
-        return self._remember(incident_id, record, item["trace"], item["score"], item["t0"])
+        return self._finish(self._remember(incident_id, record, item["trace"], item["score"], item["t0"]))
 
     def reject(self, incident_id, reason="", approver="human"):
         """Human rejects: nothing remembered; feedback itself is learned."""
@@ -339,6 +374,52 @@ class SolveOnce:
         return {"incident_id": incident_id, "status": "rejected-not-remembered",
                 "reason": reason, "feedback_source": fb["source"],
                 "failure_lesson": research.lesson(item["record"], "failure", reason)}
+
+    def human_resolve(self, incident_id, fix, root_cause="", verification="",
+                      key=None, approver="human-specialist"):
+        """Learn from people: a human escalation fix flows back into Meko.
+        Only this approved fix is remembered + promoted; the next repeat
+        (any language/agent/device) is Tier-1 reuse."""
+        item = self.pending.pop(incident_id, None)
+        if not item: return {"error": "no pending/escalated ticket", "incident_id": incident_id}
+        record = dict(item["record"])
+        inferred = solve(record["incident"])["key"]
+        record.update({"key": key or (inferred if inferred != "unknown"
+                                      else "human-" + record["fingerprint"]),
+                       "root_cause": root_cause or record["root_cause"],
+                       "fix": fix, "verification": verification or "Human verified resolution.",
+                       "resolved_by": approver, "learned_from": "human-escalation",
+                       "detector_terms": sorted({w for w in re.findall(r"[a-z0-9]+", record["incident"].lower())
+                                                 if len(w) > 3})[:8]})
+        self._lang, self._original = record.get("language","en"), record.get("original_incident", record["incident"])
+        item["trace"].append({"agent": "human", "action": "human-escalation-fix-approved",
+                              "approver": approver, "key": record["key"]})
+        return self._finish(self._remember(incident_id, record, item["trace"], item["score"], item["t0"]))
+
+    def group(self, tickets):
+        """Known-issue detector over a ticket batch (see support.group_tickets)."""
+        return support.group_tickets(tickets)
+
+    def _finish(self, r, margin=1.0):
+        """Attach routing, language, customer reply + copilot brief."""
+        status = r.get("status", "reused" if r.get("reused_memory") else "remembered")
+        r.setdefault("status", status)
+        r["language"] = getattr(self, "_lang", "en")
+        r["channel"] = getattr(self, "_channel", "api")
+        r["original_incident"] = getattr(self, "_original", r["incident"])
+        r["route"] = support.route(status, r["key"], margin)
+        r["customer_reply"] = i18n.customer_reply(r["language"], status, r["key"],
+                                                  r["fix"], r["root_cause"], r["verification"])
+        if r["route"]["tier"] >= 2 and "specialist_packet" not in r:
+            r["specialist_packet"] = support.specialist_packet(r["original_incident"], r["key"])
+        actions = [t["action"] for t in r["decision_trace"]]
+        search_at = next((i for i, a in enumerate(actions) if "context_search" in a), None)
+        solve_at = next((i for i, a in enumerate(actions)
+                         if "memory_add" in a or a == "reuse-approved"), None)
+        r["searched_before_solving"] = bool(search_at is not None
+                                            and (solve_at is None or search_at < solve_at))
+        r["copilot"] = support.copilot_brief(r)
+        return r
 
     def _result(self, iid, incident, sol, reused, score, trace, t0, steps, tokens=None):
         # Synthetic token model, labelled as such everywhere it is shown:

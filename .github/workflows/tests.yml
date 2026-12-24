@@ -12,3 +12,5 @@ jobs:
       - run: python -m pytest tests -q
       - run: python scripts/realworld_test.py
       - run: python scripts/compare_baselines.py
+      - run: python scripts/proof.py --offline
+      - run: python scripts/demo_embed.py --offline

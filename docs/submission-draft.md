@@ -19,8 +19,13 @@ and verification back to Meko with a decision trace.
 30 incidents (10 unique, 20 paraphrased repeats): 10 solved fresh, 20/20
 repeats reused. Repeat scores 0.66–0.85 vs ≤0.32 for new incidents.
 Estimated tokens −63.0% (72k→26.6k) under a labelled synthetic cost model.
+Proof pakka (docs/PROOF.md, real Meko): first→repeat latency 7,585→4,718 ms
+measured, avg tokens 2,400→120 / steps 6→1 model, 6/6 multilingual repeats,
+human-escalation learning, known-issue grouping, copilot brief.
 
 ## Tech
-Python stdlib dashboard/API, Meko REST (`context_search`, `memory_add`,
-datapacks) + MCP-ready datapack, deterministic synthetic resolver for
-reproducibility (swap in any LLM).
+Embeddable agent component: website widget (2 lines), React, Python SDK,
+REST API, MCP, CLI. Tier-1 triage/specialist/human routing, multilingual
+shared memory, known-issue grouping, support copilot. Meko REST+MCP
+(context_search, memory_add, KB, conversations, artifacts, promote).
+Deterministic synthetic resolver for reproducibility (swap in any LLM).
