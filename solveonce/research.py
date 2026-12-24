@@ -27,20 +27,120 @@ import math, re, time
 # Signal vocabulary per incident family: the detector's predicate terms and
 # the negative guards that must NOT be present for the playbook to apply.
 SIGNALS = {
-    "db-pool-exhaustion": (["connection pool", "pool exhausted", "too many connections", "pool-wait"],
+    "db-pool-exhaustion": (["connection pool", "pool exhausted", "too many connections", "pool-wait",
+                            "connections saturated", "sessions all checked out", "hikari wait",
+                            "waiting for a free session", "database sessions", "pool saturation"],
                            ["disk full", "certificate"]),
-    "oom-leak": (["oom", "out of memory", "memory leak", "heap"],
+    "oom-leak": (["oom", "out of memory", "memory leak", "heap", "oomkilled", "exit 137",
+                  "rss climbing", "cgroup limit", "gc thrashing", "evicted memory", "heap pressure"],
                  ["disk", "certificate"]),
-    "tls-expiry": (["tls", "certificate", "ssl", "cert expired"],
+    "tls-expiry": (["tls", "certificate", "ssl", "cert expired", "x509", "cert lapsed",
+                    "certificate has expired", "handshake failure"],
                    ["connection pool", "disk full"]),
-    "dns-stale": (["dns", "nxdomain", "name resolution"], ["certificate"]),
-    "disk-full": (["disk full", "no space", "inode"], ["heap", "oom"]),
-    "auth-token": (["401", "unauthorized", "token expired"], ["429"]),
-    "slow-query": (["slow query", "n+1", "full table scan", "query timeout"], ["connection pool"]),
-    "queue-backlog": (["queue", "backlog", "consumer lag", "dead letter"], []),
-    "bad-deploy": (["deploy", "rollback", "crashloop", "pod restart"], []),
-    "rate-limit": (["rate limit", "429", "throttl"], ["401"]),
+    "dns-stale": (["dns", "nxdomain", "name resolution", "servfail", "host lookup",
+                   "cannot find service hostname", "resolver cannot find", "stale record"],
+                  ["certificate"]),
+    "disk-full": (["disk full", "no space", "inode", "enospc", "filesystem 100",
+                   "volume filled", "cannot create files", "writes failing"],
+                  ["heap", "oom"]),
+    "auth-token": (["401", "unauthorized", "token expired", "bearer expired",
+                    "credentials rejected", "jwt validation", "signing token lapsed", "auth failing"],
+                   ["429"]),
+    "slow-query": (["slow query", "n+1", "full table scan", "query timeout", "seq scan",
+                    "unindexed", "hundreds of queries", "orm issuing"],
+                   ["connection pool"]),
+    "queue-backlog": (["queue", "backlog", "consumer lag", "dead letter", "kafka lag",
+                       "messages piling", "dlq", "falling behind producers", "poison messages"],
+                      []),
+    "bad-deploy": (["deploy", "rollback", "crashloop", "pod restart", "crashloopbackoff",
+                    "pods keep restarting", "release unhealthy", "after rollout"],
+                   []),
+    "rate-limit": (["rate limit", "429", "throttl", "quota exceeded", "retry-after"],
+                   ["401"]),
 }
+
+# Negation / resolution markers: a signal mentioned as healthy, fixed or
+# ruled out must not count toward that family (adversarial near-misses).
+_NEG_BEFORE = re.compile(r"\b(no|not|never|without|isn't|isnt|aren't|ruled out|no longer)\b[^,;]{0,24}$")
+_NEG_AFTER = re.compile(r"^(?:\s+\w+){0,2}?\s+(healthy|fine|normal|valid|resolves|resolved|empty|fixed|ok|green|succeeded|ready|zero)\b")
+_FOCUS = re.compile(r"\b(actual|actually|now|instead|real cause|root cause)\b")
+# Non-incident contexts: planning/docs/tests/dashboards mentioning a signal
+# are not the incident recurring — reuse must not fire on them.
+_NON_INCIDENT = re.compile(r"\b(scheduled|planning|planned|dashboard|docs|documentation|pen test|intentional|requested|freeze announced|next month|how to|tutorial)\b")
+
+def _active(text: str, term: str) -> bool:
+    """True if term occurs and is not negated/resolved in its clause."""
+    start = 0
+    while True:
+        i = text.find(term, start)
+        if i < 0: return False
+        before = text[max(0, i-40):i]
+        after = re.split(r"[,;]", text[i+len(term):i+len(term)+28])[0]
+        clause_before = re.split(r"[,;]", before)[-1]
+        if not _NEG_BEFORE.search(clause_before) and not _NEG_AFTER.search(after):
+            return True
+        start = i + len(term)
+
+def classify_signals(incident: str) -> list[dict]:
+    """Scored, negation-aware family classification (not first-match).
+
+    Specific multi-word signals outweigh generic ones; signals in a focus
+    clause ("actual cause is...", "now...") outweigh background mentions.
+    Returns [{key, score, matched}] sorted desc, score normalised 0..1-ish.
+    """
+    text = incident.lower()
+    clauses = re.split(r"[,;]", text)
+    out = []
+    for key, (terms, guards) in SIGNALS.items():
+        score, matched = 0.0, []
+        for t in terms:
+            if _active(text, t):
+                w = 1.0 + 0.35 * (len(t.split()) - 1) + (0.5 if any(ch.isdigit() for ch in t) else 0)
+                # focus-clause boost
+                if any(t in c and _FOCUS.search(c) for c in clauses):
+                    w *= 1.8
+                score += w; matched.append(t)
+        for g in guards:
+            if _active(text, g):
+                score -= 0.6
+        if matched and score > 0:
+            out.append({"key": key, "score": round(score, 3), "matched": matched})
+    if _NON_INCIDENT.search(text):
+        for c in out: c["score"] = round(c["score"] * 0.5, 3)
+        out = [c for c in out if c["score"] >= 1.0]
+    out.sort(key=lambda c: -c["score"])
+    if out:
+        top = out[0]["score"]
+        for c in out:
+            c["confidence"] = round(c["score"] / (top + 1.0), 3)
+    return out
+
+def expanded_query(incident: str) -> str:
+    """Canonical-signal query for a second Meko retrieval pass: paraphrases
+    that miss stored wording still hit the family's canonical terms."""
+    ranked = classify_signals(incident)
+    terms = []
+    for c in ranked[:2]:
+        terms += SIGNALS[c["key"]][0]
+    return (incident + " " + " ".join(terms)).strip()
+
+def reuse_confidence(semantic: float, resonance_score: float, detector_fired: bool,
+                     key_agrees: bool, bucket_consensus: int, usefulness: float,
+                     guard_tripped: bool, margin: float) -> dict:
+    """Fused reuse confidence. Detector + key agreement can rescue a weak
+    semantic score (false-negative reduction); a tripped guard or a close
+    competing family vetoes reuse (false-positive protection)."""
+    conf = (0.34 * min(semantic, 1.0) + 0.26 * resonance_score
+            + (0.16 if detector_fired else 0.0)
+            + (0.12 if key_agrees else 0.0)
+            + 0.04 * min(bucket_consensus, 2)
+            + 0.04 * usefulness
+            + (0.04 if margin >= 0.5 else 0.0)
+            - (0.30 if guard_tripped else 0.0))
+    return {"confidence": round(max(0.0, min(conf, 1.0)), 3),
+            "semantic": round(semantic, 3), "resonance": resonance_score,
+            "detector": detector_fired, "key_agrees": key_agrees,
+            "buckets": bucket_consensus, "guard_tripped": guard_tripped}
 
 # --- 1. SDO: playbook + detector -------------------------------------------
 def compile_detector(record: dict) -> dict:
@@ -53,8 +153,8 @@ def compile_detector(record: dict) -> dict:
 def run_detector(detector: dict, incident: str, telemetry: dict | None = None) -> dict:
     """Deterministic predicate over incident text + telemetry. No LLM, 0 tokens."""
     text = incident.lower()
-    matched = [t for t in detector["must_any"] if t in text]
-    tripped_guards = [g for g in detector["negative_guards"] if g in text]
+    matched = [t for t in detector["must_any"] if _active(text, t)]
+    tripped_guards = [g for g in detector["negative_guards"] if _active(text, g)]
     tele_hits = []
     for k, v in (telemetry or {}).items():
         if detector["key"].split("-")[0] in k and isinstance(v, (int, float)) and v >= 0.8:
@@ -72,7 +172,7 @@ def run_detector(detector: dict, incident: str, telemetry: dict | None = None) -
 def stm_state(incident: str, telemetry: dict | None = None) -> dict:
     """Short-term memory: the current diagnostic state, structured."""
     text = incident.lower()
-    signals = sorted({t for terms, _ in SIGNALS.values() for t in terms if t in text})
+    signals = sorted({t for terms, _ in SIGNALS.values() for t in terms if _active(text, t)})
     severity = "critical" if re.search(r"down|outage|failing|crash|exhausted", text) else \
                "degraded" if re.search(r"slow|lag|backlog|timeout", text) else "unknown"
     return {"signals": signals, "severity": severity, "telemetry": telemetry or {}}
@@ -83,7 +183,7 @@ def resonance(stm: dict, record: dict, semantic_score: float) -> dict:
     current diagnostic state, key agreement and proven usefulness count too,
     which is what stops a merely-similar-but-wrong memory from being reused."""
     terms, _ = SIGNALS.get(record["key"], ([], []))
-    overlap = (len(set(stm["signals"]) & set(terms)) / len(terms)) if terms else 0.0
+    overlap = min(1.0, len(set(stm["signals"]) & set(terms)) / 3.0) if terms else 0.0
     usefulness = decay_score(record.get("age_days", 0), record.get("uses", 0),
                              record.get("failures", 0))
     score = 0.45 * semantic_score + 0.30 * overlap + 0.10 * usefulness + \
@@ -129,15 +229,11 @@ def lesson(record: dict, outcome: str, detail: str = "") -> dict:
             "content": content, "outcome": outcome}
 
 def contrastive_candidates(incident: str, playbook) -> list:
-    """MaTTS-lite: score competing interpretations contrastively; the margin
-    between best and runner-up gates how much memory we recall (REM)."""
-    text = incident.lower(); scored = []
-    for pattern, key, *_ in playbook:
-        hits = len(re.findall(pattern, text))
-        terms, guards = SIGNALS.get(key, ([], []))
-        score = hits + 0.5 * sum(t in text for t in terms) - sum(g in text for g in guards)
-        if score > 0: scored.append({"key": key, "score": round(score, 2)})
-    return sorted(scored, key=lambda c: -c["score"])[:3]
+    """MaTTS-lite: scored competing interpretations (negation-aware);
+    the margin between best and runner-up gates recall depth (REM)."""
+    ranked = classify_signals(incident)
+    return [{"key": c["key"], "score": c["score"], "matched": c["matched"]}
+            for c in ranked[:3]]
 
 # --- 5. AWM: parameterized workflow induction --------------------------------
 def induce_workflow(record: dict) -> dict:

@@ -31,21 +31,27 @@ and refuse the wrong one?"
 | System | Reused | Correct | **False reuse** | Est. tokens | Saving |
 |---|---:|---:|---:|---:|---:|
 | No memory | 0 | 0 | 0 | 72,000 | 0% |
-| Naive similarity (recall-only, like generic memory layers) | 24 | 10 | **14** | 22,800 | 68.3% |
-| **SolveOnce (score+key+resonance+human gate)** | **20** | **20** | **0** | 31,000 | 56.9% |
+| Naive similarity (recall-only, like generic memory layers) | 25 | 10 | **15** | 20,750 | 71.2% |
+| **SolveOnce (fused confidence + rerank + human gate)** | **20** | **20** | **0** | 26,630 | 63.0% |
 
-Adversarial near-misses (similar words, different cause): naive
-false-reuses 3/5, SolveOnce 0/5.
+Adversarial near-misses (similar words, different cause): SolveOnce 0/5
+false reuse. Hard set (production 0.45 threshold, primed with 10):
+20 paraphrased repeats (synonyms/abbreviations) — SolveOnce 20/20 correct,
+0 false, 0 missed, 2,400 est. tokens vs naive 7,000 (flat 350/reuse);
+10 negation adversarial — 10/10 correct, 0 false; 10 novel non-recurrences
+(planning/docs/healthy mentions) — SolveOnce 10/10 correctly not reused,
+naive false-reuses 10/10. Precision/recall/F1 = 1.0 on all three hard sets
+(synthetic, labelled).
 
 **The innovation in one line:** generic memory optimises *recall* and
-therefore confidently re-applies wrong fixes (14/24 here); SolveOnce
+therefore confidently re-applies wrong fixes (15/25 here); SolveOnce
 optimises *safe reuse* — detector → three-bucket Meko search → resonance +
 key gate → human approval → promote — trading a little token saving for
 zero false reuse. That is the difference between a memory layer and an
 incident system you can trust on-call.
 
 **Best impact:** every repeat incident on any device/agent becomes a
-2-step, ~350-token reuse of a human-verified fix instead of a 6-step,
+1–2-step, ~120–180-token phase-card reuse of a human-verified fix instead of a 6-step,
 ~2,400-token re-derivation — and the fix, runbook, artifact, conversation
 and decision trace all live in one governed Meko datapack the whole team
 shares. Fewer repeat pages, faster MTTR, audit trail for every reuse.

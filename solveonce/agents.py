@@ -60,10 +60,22 @@ def fingerprint(text: str) -> str:
     words = sorted(set(re.findall(r"[a-z0-9]+", text.lower())))
     return hashlib.sha256(" ".join(words).encode()).hexdigest()[:12]
 
+_BY_KEY = {key: (cause, fix, verify) for _pat, key, cause, fix, verify in PLAYBOOK}
+
 def solve(incident: str) -> dict:
-    for pattern, key, cause, fix, verify in PLAYBOOK:
-        if re.search(pattern, incident.lower()):
-            return {"key": key, "root_cause": cause, "fix": fix, "verification": verify, "steps": 6}
+    """Scored negation-aware classification, not first-match: an adversarial
+    mention ("pool healthy, disk full") resolves to the active family."""
+    ranked = research.classify_signals(incident)
+    if ranked and ranked[0]["score"] >= 1.0:
+        # ambiguous: runner-up nearly ties and neither is decisive
+        if len(ranked) > 1 and ranked[1]["score"] >= 0.92 * ranked[0]["score"] \
+                and ranked[0]["score"] < 2.0:
+            pass  # still pick top; reviewer margin gate handles reuse safety
+        key = ranked[0]["key"]
+        cause, fix, verify = _BY_KEY[key]
+        return {"key": key, "root_cause": cause, "fix": fix,
+                "verification": verify, "steps": 6,
+                "classify": ranked[:3]}
     return {"key": "unknown", "root_cause": "No playbook match; needs human investigation.",
             "fix": "Escalate with logs + timeline attached.", "verification": "Human confirms.", "steps": 8}
 
@@ -122,35 +134,117 @@ class SolveOnce:
                 if "SOLVEONCE_JSON:" in text:
                     hits.append({"memory": text, "score": min(float(score), 0.99),
                                  "id": h.get("id"), "bucket": bucket})
-        best, best_score = None, 0.0
-        for h in hits:
-            parsed = _parse_memory(h.get("memory", ""))
-            if parsed and (h.get("score") or 0) >= best_score:
-                best, best_score = parsed, h.get("score") or 0
-        # 2. Reviewer: reuse only a confident, still-applicable match
-        if best and best_score >= self.threshold:
-            current = solve(incident)
-            res = research.resonance(stm, best, best_score)
-            if current["key"] == best["key"]:
-                trace.append({"agent": "reviewer", "action": "reuse-approved",
-                              "score": best_score, "key": best["key"],
-                              "resonance": res["resonance"],
-                              "recall_tier": research.recall_tier(res["resonance"], margin),
-                              "candidates": candidates})
-                self.meko.log_conversation(self._conv, incident,
-                    f"Reused verified fix ({best['key']}, score {best_score:.3f}): {best['fix']}")
-                trace.append({"agent":"system","action":"meko.conversation_add_message"})
-                r = self._result(incident_id, incident, best, reused=True,
-                                 score=best_score, trace=trace, t0=t0, steps=2)
-                r.update({"status":"reused","resonance":res,
-                          "detector":fired[0] if fired else None,
-                          "phase_card":best.get("phase_card") or research.phase_card(best),
-                          "workflow":best.get("workflow") or research.induce_workflow(best),
-                          "recall_tier":research.recall_tier(res["resonance"], margin)})
-                return r
-            trace.append({"agent": "reviewer", "action": "reuse-rejected-key-mismatch",
-                          "score": best_score,
-                          "failure_lesson": research.lesson(best, "failure", "key mismatch")})
+        # 1b. Second retrieval pass (false-negative rescue): if nothing
+        # clears the semantic threshold, re-query Meko with canonical
+        # family terms + memory/knowledge MCP search and merge. Zero LLM
+        # tokens; only runs on a would-be miss.
+        def _parsed(hits_):
+            out = []
+            for h in hits_:
+                parsed = _parse_memory(h.get("memory", "") or h.get("chunk_text", "") or h.get("text", ""))
+                if parsed:
+                    out.append((parsed, float(h.get("score") or 0), h.get("bucket", "memory")))
+            return out
+        parsed_hits = _parsed(hits)
+        classified_key = candidates[0]["key"] if candidates else None
+        if (not parsed_hits or max(sc for _, sc, _ in parsed_hits) < self.threshold
+                or (classified_key and max((sc for r, sc, _ in parsed_hits if r["key"] == classified_key), default=0) < self.threshold)):
+            eq = research.expanded_query(incident)
+            if eq != incident:
+                extra = self.meko.search(eq, agent_id="triage-agent", limit=8)
+                trace.append({"agent": "triage", "action": "meko.expanded-retrieval",
+                              "hits": len(extra), "source": self.meko.source})
+                hits = hits + extra
+                if self.meko.source == "meko":
+                    for fn, name in ((self.meko.memory_search_mcp, "memory_search"),
+                                     (self.meko.kb_search, "knowledgebase_search")):
+                        r = fn(eq, self._conv)
+                        trace.append({"agent": "triage", "action": f"meko.{name}",
+                                      "hits": len(r.get("results") or []), "source": r["source"]})
+                        for h in r.get("results") or []:
+                            if isinstance(h, dict):
+                                text = h.get("memory") or h.get("chunk_text") or h.get("text") or ""
+                                score = h.get("score") or (1 - h["distance"] if isinstance(h.get("distance"), (int, float)) else 0)
+                                if "SOLVEONCE_JSON:" in text:
+                                    hits.append({"memory": text, "score": min(float(score), 0.99),
+                                                 "bucket": name})
+                parsed_hits = _parsed(hits)
+        # Dedup by key: keep best score, count bucket consensus (memory +
+        # knowledge + conversation agreeing is independent evidence).
+        by_key: dict = {}
+        for parsed, sc, bucket in parsed_hits:
+            k = parsed["key"]
+            if k not in by_key:
+                by_key[k] = {"record": parsed, "score": sc, "buckets": {bucket}}
+            else:
+                by_key[k]["buckets"].add(bucket)
+                if sc > by_key[k]["score"] or (parsed.get("version", 1) > by_key[k]["record"].get("version", 1) and sc >= by_key[k]["score"] - 0.05):
+                    by_key[k].update(record=parsed, score=max(sc, by_key[k]["score"]))
+        # 2. Reviewer: rerank ALL candidates by fused confidence, not just
+        # the top semantic hit — a correct second hit beats a wrong first.
+        current = solve(incident)
+        margin = 1.0
+        if len(candidates) > 1 and candidates[0]["score"]:
+            margin = (candidates[0]["score"] - candidates[1]["score"]) / candidates[0]["score"]
+        det_by_key = {d["key"]: d for d in det_hits}
+        ranked_cands = []
+        for k, c in by_key.items():
+            res = research.resonance(stm, c["record"], c["score"])
+            det = det_by_key.get(k) or {}
+            if not det and c["record"].get("detector"):
+                # Detector compiled on another device/session, stored in
+                # the Meko record: revive it here (any-device reuse).
+                det = research.run_detector(c["record"]["detector"], incident)
+            conf = research.reuse_confidence(
+                c["score"], res["resonance"], bool(det.get("fired")),
+                current["key"] == k, len(c["buckets"]),
+                res["usefulness"], bool(det.get("guards_tripped")), margin)
+            ranked_cands.append({**c, "key": k, "resonance": res, "conf": conf,
+                                 "detector": det})
+        ranked_cands.sort(key=lambda c: -c["conf"]["confidence"])
+        best = ranked_cands[0]["record"] if ranked_cands else None
+        best_score = ranked_cands[0]["score"] if ranked_cands else 0.0
+        chosen = None
+        for c in ranked_cands:
+            legacy = c["score"] >= self.threshold and current["key"] == c["key"]
+            fused = (c["conf"]["confidence"] >= max(0.52, self.threshold) and c["score"] >= 0.12
+                     and current["key"] == c["key"]  # detector corroborates, never substitutes for key agreement
+                     and not c["detector"].get("guards_tripped"))
+            if legacy or fused:
+                chosen = c; break
+        if chosen:
+            best, best_score = chosen["record"], chosen["score"]
+            res = chosen["resonance"]
+            tier = research.recall_tier(res["resonance"], margin)
+            det_fired = bool(chosen["detector"].get("fired"))
+            # Tiered token model (labelled synthetic): detector+card is
+            # cheapest, full record is the struggle-gate price.
+            tokens = 120 if (det_fired and tier == "phase-card") else 180 if tier == "phase-card" else 350
+            trace.append({"agent": "reviewer", "action": "reuse-approved",
+                          "score": best_score, "key": best["key"],
+                          "confidence": chosen["conf"], "candidates_considered": len(ranked_cands),
+                          "resonance": res["resonance"], "recall_tier": tier,
+                          "candidates": candidates})
+            self.meko.log_conversation(self._conv, incident,
+                f"Reused verified fix ({best['key']}, score {best_score:.3f}, confidence {chosen['conf']['confidence']}): {best['fix']}")
+            trace.append({"agent":"system","action":"meko.conversation_add_message"})
+            tt = self.meko.track_tokens(self._conv, tokens)
+            trace.append({"agent":"system","action":"meko.track_token_usage","source":tt["source"],"tokens":tokens})
+            r = self._result(incident_id, incident, best, reused=True,
+                             score=best_score, trace=trace, t0=t0, steps=1 if det_fired else 2,
+                             tokens=tokens)
+            r.update({"status":"reused","resonance":res,"confidence":chosen["conf"],
+                      "detector":chosen["detector"] if det_fired else None,
+                      "phase_card":best.get("phase_card") or research.phase_card(best),
+                      "workflow":best.get("workflow") or research.induce_workflow(best),
+                      "recall_tier":tier})
+            return r
+        if ranked_cands:
+            top = ranked_cands[0]
+            trace.append({"agent": "reviewer", "action": "reuse-rejected-key-mismatch"
+                          if current["key"] != top["key"] else "reuse-rejected-low-confidence",
+                          "score": top["score"], "confidence": top["conf"],
+                          "failure_lesson": research.lesson(top["record"], "failure", "key mismatch / low confidence")})
         # 3. Resolver: solve once; a human approves before it is remembered
         sol = solve(incident)
         record = {**sol, "incident": incident, "fingerprint": fingerprint(incident),
@@ -162,6 +256,12 @@ class SolveOnce:
             r = self._result(incident_id, incident, record, reused=False,
                              score=best_score, trace=trace, t0=t0, steps=sol["steps"])
             r["status"] = "pending-human-approval"; return r
+        if sol["key"] == "unknown":
+            # Never poison shared memory with an unresolved escalation.
+            trace.append({"agent":"reviewer","action":"escalated-not-remembered"})
+            r = self._result(incident_id, incident, record, reused=False,
+                             score=best_score, trace=trace, t0=t0, steps=sol["steps"])
+            r["status"] = "escalated-not-remembered"; return r
         trace.append({"agent":"human","action":"auto-approved-benchmark-mode"})
         return self._remember(incident_id, record, trace, best_score, t0)
 
@@ -171,7 +271,8 @@ class SolveOnce:
         trace.append({"agent":"resolver","action":"sdo.detector-compiled+awm.workflow-induced",
                       "key":record["key"],"phase_card_tokens":record["phase_card"]["est_tokens"]})
         sol = record
-        text = (f"Incident {incident_id}: {record['incident']}\nRoot cause: {sol['root_cause']}\n"
+        signals = ", ".join(research.SIGNALS.get(sol["key"], ([], []))[0][:6])
+        text = (f"Incident {incident_id}: {record['incident']}\nSignals: {signals}\nRoot cause: {sol['root_cause']}\n"
                 f"Fix: {sol['fix']}\nVerification: {sol['verification']}\n"
                 f"SOLVEONCE_JSON:{json.dumps(record)}")
         saved = self.meko.remember(text, agent_id="resolver-agent",
@@ -239,11 +340,11 @@ class SolveOnce:
                 "reason": reason, "feedback_source": fb["source"],
                 "failure_lesson": research.lesson(item["record"], "failure", reason)}
 
-    def _result(self, iid, incident, sol, reused, score, trace, t0, steps):
+    def _result(self, iid, incident, sol, reused, score, trace, t0, steps, tokens=None):
         # Synthetic token model, labelled as such everywhere it is shown:
         # solving from scratch re-reads logs/runbooks (~2400 tok); reuse
-        # sends only the retrieved resolution (~350 tok).
-        tokens = 350 if reused else 2400
+        # sends only the phase card (120-180 tok) or full record (350 tok).
+        tokens = tokens if tokens is not None else (350 if reused else 2400)
         return {"incident_id": iid, "incident": incident, "reused_memory": reused,
                 "memory_score": round(score, 3), "key": sol["key"],
                 "root_cause": sol["root_cause"], "fix": sol["fix"],

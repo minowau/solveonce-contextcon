@@ -60,7 +60,7 @@ def test_trace_and_tokens_on_reuse():
     app.handle("queue backlog consumer lag dead letter", "INC-1")
     r = app.handle("queue backlog consumer lag again", "INC-2")
     assert r["reused_memory"] is True
-    assert r["est_tokens"] == 350 and r["agent_steps"] == 2
+    assert r["est_tokens"] <= 180 and r["agent_steps"] <= 2  # tiered: detector+phase-card
     assert [t["agent"] for t in r["decision_trace"] if t["agent"] in ("triage","reviewer")] == ["triage", "reviewer"]
 
 def test_fingerprint_stable():
@@ -117,3 +117,46 @@ def test_meko_coverage_contract():
 def test_device_identity_stamped():
     app = offline()
     assert app.meko.device_id  # any device gets an identity for trace/metadata
+
+def test_negation_and_non_incident_not_reused():
+    app = offline(); app.threshold = 0.45
+    app.handle("Disk full, no space left on log volume", "INC-1")
+    app.handle("Checkout failing: connection pool exhausted, too many connections", "INC-2")
+    # negated family mentioned, active family is disk -> reuse disk, not pool
+    r = app.handle("Connection pool healthy; disk full, no space on logs", "INC-3")
+    assert r["reused_memory"] and r["key"] == "disk-full"
+    # non-incident mention must not reuse
+    r2 = app.handle("Disk cleanup planning, space healthy", "INC-4")
+    assert not r2["reused_memory"]
+
+def test_hard_paraphrase_reuse_at_production_threshold():
+    app = offline(); app.threshold = 0.45
+    app.handle("Checkout API failing: database connection pool exhausted, too many connections waiting", "INC-1")
+    r = app.handle("Hikari wait queue growing, database sessions all checked out", "INC-2")
+    assert r["reused_memory"] and r["key"] == "db-pool-exhaustion"
+    assert r["confidence"]["confidence"] >= 0.52
+    assert r["est_tokens"] <= 180  # tiered phase-card, not full 350
+
+def test_second_candidate_can_win_rerank():
+    # Top semantic hit is wrong family; correct candidate is second.
+    import json
+    app = offline(); app.threshold = 0.45
+    wrong = {"key": "tls-expiry", "root_cause": "x", "fix": "y", "verification": "z"}
+    right = {"key": "db-pool-exhaustion", "root_cause": "pool", "fix": "raise", "verification": "load"}
+    app.meko._fallback = [
+        {"memory": "connection pool exhausted too many connections SOLVEONCE_JSON:" + json.dumps(wrong), "metadata": {}, "id": "local-1"},
+        {"memory": "database sessions SOLVEONCE_JSON:" + json.dumps(right), "metadata": {}, "id": "local-2"},
+    ]
+    r = app.handle("connection pool exhausted, too many connections", "INC-9")
+    assert r["reused_memory"] and r["key"] == "db-pool-exhaustion"
+
+def test_hard_benchmark_precision_recall():
+    import subprocess, json as _json
+    out = subprocess.run(["python3", "scripts/compare_baselines.py"], capture_output=True, text=True)
+    hard = {(r["system"], r["set"]): r for r in _json.loads(out.stdout)["hard_benchmark"]}
+    for s in ("hard_repeats", "hard_adversarial", "hard_novel_no_reuse"):
+        row = hard[("solveonce", s)]
+        assert row["false_reuse"] == 0 and row["missed_reuse_fn"] == 0 and row["f1"] == 1.0
+    assert hard[("naive-similarity", "hard_novel_no_reuse")]["false_reuse"] == 10
+    # tiered tokens: hard repeats cheaper than naive's flat 350/reuse
+    assert hard[("solveonce", "hard_repeats")]["est_tokens"] < hard[("naive-similarity", "hard_repeats")]["est_tokens"]

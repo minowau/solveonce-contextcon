@@ -18,7 +18,7 @@ and verification back to Meko with a decision trace.
 ## Measured (synthetic data, real Meko)
 30 incidents (10 unique, 20 paraphrased repeats): 10 solved fresh, 20/20
 repeats reused. Repeat scores 0.66–0.85 vs ≤0.32 for new incidents.
-Estimated tokens −56.9% (72k→31k) under a labelled synthetic cost model.
+Estimated tokens −63.0% (72k→26.6k) under a labelled synthetic cost model.
 
 ## Tech
 Python stdlib dashboard/API, Meko REST (`context_search`, `memory_add`,

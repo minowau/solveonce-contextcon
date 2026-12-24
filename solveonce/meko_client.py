@@ -81,15 +81,38 @@ class MekoClient:
             return hits
         except Exception:
             self.source = "local-fallback"
+            # BM25-flavoured IDF over memory heads + character-trigram fuzzy
+            # matching for typos ("exausted"). Concept/synonym expansion is
+            # done by the caller via expanded_query(); heads carry canonical
+            # Signals: lines so paraphrases share vocabulary with memory.
+            import math
+            heads = [m["memory"].split("SOLVEONCE_JSON:")[0] for m in self._fallback]
+            doc_tokens = [_tokens(h) for h in heads]
+            df: dict = {}
+            for t in doc_tokens:
+                for w in t: df[w] = df.get(w, 0) + 1
+            n = max(1, len(doc_tokens))
+            def idf(w): return math.log(1 + (n - df.get(w, 0) + 0.5) / (df.get(w, 0) + 0.5)) + 0.1
+            def tri(w): return {w[i:i+3] for i in range(len(w) - 2)} if len(w) > 3 else {w}
             q = _tokens(query); scored = []
-            for m in self._fallback:
-                t = _tokens(m["memory"])
-                # REM: retrieve on the compact phase-card/head, not the raw record
-                head = m["memory"].split("SOLVEONCE_JSON:")[0]
-                t = _tokens(head)
-                score = len(q & t) / max(1, len(q))
+            q_weight = sum(idf(w) for w in q) or 1.0
+            for m, t in zip(self._fallback, doc_tokens):
+                exact = sum(idf(w) for w in q & t)
+                fuzzy = 0.0
+                for w in q - t:
+                    if len(w) > 4:
+                        best = max((len(tri(w) & tri(d)) / max(1, len(tri(w) | tri(d)))
+                                    for d in t if abs(len(d) - len(w)) <= 2), default=0)
+                        if best >= 0.45: fuzzy += 0.6 * idf(w) * best
+                # IDF cosine: long expanded queries must not dilute a
+                # short exact head below the retrieval floor.
+                doc_weight = sum(idf(w) for w in t) or 1.0
+                cosine = (exact + fuzzy) / (q_weight * doc_weight) ** 0.5
+                coverage = (exact + fuzzy) / q_weight
+                coverage *= 0.7 + 0.3 * (len(q & t) / max(1, len(q)))
+                score = max(coverage, min(0.99, cosine * 1.6))
                 if score > 0.05:
-                    scored.append({**m, "score": round(score, 3)})
+                    scored.append({**m, "score": round(min(score, 0.99), 3)})
             return sorted(scored, key=lambda x: -x["score"])[:limit]
 
     def remember(self, text: str, agent_id="resolver-agent", metadata=None) -> dict:

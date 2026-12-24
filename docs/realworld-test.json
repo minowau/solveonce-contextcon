@@ -13,7 +13,7 @@
       "steps": 6,
       "est_tokens": 2400,
       "recovered_over_live_service": true,
-      "wall_ms": 35
+      "wall_ms": 32
     },
     {
       "round": 1,
@@ -26,7 +26,7 @@
       "steps": 6,
       "est_tokens": 2400,
       "recovered_over_live_service": true,
-      "wall_ms": 4
+      "wall_ms": 6
     },
     {
       "round": 1,
@@ -39,7 +39,7 @@
       "steps": 6,
       "est_tokens": 2400,
       "recovered_over_live_service": true,
-      "wall_ms": 5
+      "wall_ms": 6
     },
     {
       "round": 2,
@@ -48,11 +48,11 @@
       "key": "db-pool-exhaustion",
       "reused": true,
       "detector_fired": true,
-      "resonance": 0.844,
-      "steps": 2,
-      "est_tokens": 350,
+      "resonance": 0.869,
+      "steps": 1,
+      "est_tokens": 120,
       "recovered_over_live_service": true,
-      "wall_ms": 1
+      "wall_ms": 3
     },
     {
       "round": 2,
@@ -61,11 +61,11 @@
       "key": "oom-leak",
       "reused": true,
       "detector_fired": true,
-      "resonance": 0.835,
-      "steps": 2,
-      "est_tokens": 350,
+      "resonance": 0.845,
+      "steps": 1,
+      "est_tokens": 120,
       "recovered_over_live_service": true,
-      "wall_ms": 2
+      "wall_ms": 3
     },
     {
       "round": 2,
@@ -74,16 +74,16 @@
       "key": "auth-token",
       "reused": true,
       "detector_fired": true,
-      "resonance": 0.904,
-      "steps": 2,
-      "est_tokens": 350,
+      "resonance": 0.837,
+      "steps": 1,
+      "est_tokens": 120,
       "recovered_over_live_service": true,
-      "wall_ms": 1
+      "wall_ms": 2
     }
   ],
   "all_recovered": true,
   "round2_all_reused": true,
   "round2_detector_fired": 3,
   "steps_round1": 18,
-  "steps_round2": 6
+  "steps_round2": 3
 }

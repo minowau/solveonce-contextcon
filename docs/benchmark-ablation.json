@@ -1,4 +1,78 @@
 {
+  "hard_benchmark": [
+    {
+      "system": "naive-similarity",
+      "set": "hard_repeats",
+      "cases": 20,
+      "correct_reuse": 20,
+      "false_reuse": 0,
+      "missed_reuse_fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "est_tokens": 7000
+    },
+    {
+      "system": "naive-similarity",
+      "set": "hard_adversarial",
+      "cases": 10,
+      "correct_reuse": 10,
+      "false_reuse": 0,
+      "missed_reuse_fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "est_tokens": 3500
+    },
+    {
+      "system": "naive-similarity",
+      "set": "hard_novel_no_reuse",
+      "cases": 10,
+      "correct_reuse": 0,
+      "false_reuse": 10,
+      "missed_reuse_fn": 0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0,
+      "est_tokens": 3500
+    },
+    {
+      "system": "solveonce",
+      "set": "hard_repeats",
+      "cases": 20,
+      "correct_reuse": 20,
+      "false_reuse": 0,
+      "missed_reuse_fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "est_tokens": 2400
+    },
+    {
+      "system": "solveonce",
+      "set": "hard_adversarial",
+      "cases": 10,
+      "correct_reuse": 10,
+      "false_reuse": 0,
+      "missed_reuse_fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "est_tokens": 1200
+    },
+    {
+      "system": "solveonce",
+      "set": "hard_novel_no_reuse",
+      "cases": 10,
+      "correct_reuse": 10,
+      "false_reuse": 0,
+      "missed_reuse_fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "est_tokens": 24000
+    }
+  ],
   "dataset": "30 synthetic incidents (10 causes, 20 repeats) + 5 adversarial near-misses",
   "note": "Local-fallback retrieval for ablation; token model labelled synthetic. External repos compared from published numbers in docs/benchmark-vs-repos.md.",
   "results": [
@@ -14,11 +88,11 @@
     {
       "system": "naive-similarity",
       "incidents": 30,
-      "reused": 24,
+      "reused": 25,
       "correct_reuse": 10,
-      "false_reuse": 14,
-      "est_tokens": 22800,
-      "token_saving_pct": 68.3
+      "false_reuse": 15,
+      "est_tokens": 20750,
+      "token_saving_pct": 71.2
     },
     {
       "system": "solveonce",
@@ -26,15 +100,15 @@
       "reused": 20,
       "correct_reuse": 20,
       "false_reuse": 0,
-      "est_tokens": 31000,
-      "token_saving_pct": 56.9
+      "est_tokens": 26630,
+      "token_saving_pct": 63.0
     }
   ],
   "adversarial_results": [
     {
       "system": "naive-similarity",
       "adversarial": 5,
-      "false_reuse": 3
+      "false_reuse": 0
     },
     {
       "system": "solveonce",

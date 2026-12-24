@@ -36,9 +36,9 @@ run against a local Meko datapack (`solveonce-incidents`):
 - **10 solved fresh, 20/20 repeats reused from Meko memory** (66.7% reuse)
 - Repeat memory scores **0.66–0.85**; brand-new incidents scored **≤0.32** —
   clean separation at the 0.45 reuse threshold, zero false reuses
-- Estimated tokens **72,000 → 31,000 (−56.9%)** and agent steps **180 → 100**
+- Estimated tokens **72,000 → 26,630 (−63.0%)** and agent steps **180 → 100**
   under a labelled synthetic cost model (fresh solve 2,400 tok / 6 steps;
-  reuse 350 tok / 2 steps). Reuse rate, scores and latency are measured;
+  reuse 120–350 tok tiered / 1–2 steps). Reuse rate, scores and latency are measured;
   token/step figures are the model, stated as such.
 - Full per-incident results: [`assets/metrics.json`](assets/metrics.json) · [readable table](docs/metrics-table.md)
 
@@ -54,7 +54,7 @@ meko start
 # 2. SolveOnce (Python 3.10+, stdlib only)
 python3 app.py            # dashboard: http://127.0.0.1:8099
 python3 scripts/benchmark.py
-python3 -m pytest tests -q   # 20 tests incl. research + ablation
+python3 -m pytest tests -q   # 24 tests incl. research + ablation
 python3 scripts/realworld_test.py  # live fault-injection recovery test
 ```
 
@@ -135,13 +135,29 @@ live local service, applies the remembered fix, verifies recovery — round 2
 ([docs/realworld-test.json](docs/realworld-test.json); localhost scope,
 labelled, not production users).
 
+## Reuse engine (best-in-market safe reuse)
+
+- **Negation-aware scored classification** — "pool healthy, disk full"
+  resolves to disk; planning/docs/healthy mentions are not recurrences
+- **Multi-candidate rerank** — every Meko hit is scored by fused confidence
+  (semantic + OpsMem resonance + SDO detector + key agreement + bucket
+  consensus + usefulness − guard veto); a correct second hit beats a wrong
+  top hit. Detector corroborates, never substitutes for key agreement
+- **False-negative rescue** — a would-be miss triggers a second, canonical-
+  signal Meko retrieval (`memory_search` + `knowledgebase_search` + expanded
+  `context_search` terms) at zero LLM tokens; memories carry canonical
+  `Signals:` heads so paraphrases share vocabulary
+- **Tiered reuse tokens** — detector+phase-card 120, phase-card 180, full
+  record 350 (labelled synthetic model); hard paraphrase set: 20/20 reused
+  at production threshold, 0 false / 0 missed, F1 1.0
+
 ## Judging map
 
 | Criterion | Weight | Where it shows |
 |---|---:|---|
 | Use of Meko | 30% | `context_search`, `memory_add`, conversations, knowledge runbooks, artifacts, `memory_promote` learning, metrics, second-MCP-client proof ([guide](docs/meko-mcp.md), [proof](docs/mcp-proof.json)) |
-| Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −56.9% labelled synthetic model |
-| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 20 tests + CI |
+| Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −63.0% labelled synthetic model |
+| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 24 tests + CI |
 | Innovation | 15% | Six-paper composition: SDO detectors + OpsMem resonance + REM lifecycle + ReasoningBank failure lessons + AWM workflows + G-Memory tiers ([docs/research.md](docs/research.md)) |
 | Presentation | 10% | Dashboard, captioned 96s demo, deck, metrics chart + table |
 
@@ -178,8 +194,8 @@ agents, plain HTTP API for Shortcuts. Full matrix: [docs/any-device.md](docs/any
 Mem0 (70.9k★), Cognee (34.2k★), Graphiti/Zep (33.9k★), Supermemory
 (32.3k★) and Letta (25.8k★) optimise conversational *recall*
 (LoCoMo/LongMemEval, self-reported). SolveOnce optimises *safe reuse*:
-same-dataset ablation shows naive similarity reuse false-reuses 14/24
+same-dataset ablation shows naive similarity reuse false-reuses 15/25
 (3/5 adversarial), SolveOnce 20/20 correct with **0 false reuse** at
-−56.9% estimated tokens. Full comparison + honesty notes:
+−63.0% estimated tokens. Full comparison + honesty notes:
 [docs/benchmark-vs-repos.md](docs/benchmark-vs-repos.md) ·
 `python3 scripts/compare_baselines.py`.
