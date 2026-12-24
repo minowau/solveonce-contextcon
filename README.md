@@ -125,9 +125,6 @@ live local service, applies the remembered fix, verifies recovery — round 2
 ([docs/realworld-test.json](docs/realworld-test.json); localhost scope,
 labelled, not production users).
 
-Live demo: https://minowau.github.io/solveonce-contextcon/ (browser-local
-memory, labelled; run `app.py` + Meko for the full shared-datapack version).
-
 ## Judging map
 
 | Criterion | Weight | Where it shows |
