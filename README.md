@@ -1,246 +1,240 @@
-# SolveOnce — Never Solve It Twice
+<div align="center">
+
+# SolveOnce
+
+### Never solve the same incident twice.
+
+A reusable agentic handler that searches shared memory before solving,
+reuses only human-verified fixes, and teaches every connected agent
+from each approved resolution.
 
 [![Meko context](https://raw.githubusercontent.com/yugabyte/meko/main/assets/badges/meko-context-dark.svg)](https://mekodata.ai)
-[![tests](https://github.com/minowau/solveonce-contextcon/actions/workflows/tests.yml/badge.svg)](https://github.com/minowau/solveonce-contextcon/actions/workflows/tests.yml)
+[![Tests](https://github.com/minowau/solveonce-contextcon/actions/workflows/tests.yml/badge.svg)](https://github.com/minowau/solveonce-contextcon/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](app.py)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-![SolveOnce dashboard preview](assets/dashboard-preview.png)
+**ContextCon: Remember Everything · Challenge 2 — Never Solve It Twice**
 
-▶️ [96-second captioned demo](assets/solveonce-demo.mp4) · [Captions (.srt)](assets/solveonce-demo.srt) · [Presentation](assets/solveonce-presentation.pdf) · [Per-incident metrics](docs/metrics-table.md)
+[Embed](#embed-in-one-line) · [Proof](#proof) · [How it works](#how-it-works) ·
+[Meko](#meko-integration) · [Run locally](#run-locally) · [Documentation](#documentation)
 
-**ContextCon: Remember Everything** (Yugabyte / HackerEarth) · **Challenge 2: Never Solve It Twice**
+</div>
 
-Support and on-call agents keep re-deriving the same fix for the same incident.
-SolveOnce gives three agents **one shared Meko datapack** so a verified
-resolution is solved once and reused forever:
+![SolveOnce dashboard](assets/dashboard-preview.png)
 
-| Agent | Job |
-|---|---|
-| **Triage** | Searches Meko (`context_search`) before anyone spends tokens solving |
-| **Reviewer** | Approves reuse only on a confident score *and* a matching incident key — stale matches are rejected, never blindly applied |
-| **Resolver** | Solves only on a memory miss, then writes root cause + fix + verification back to Meko (`memory_add`) with a decision trace |
+## Embed in one line
 
-Every handling returns a decision trace: who searched, what scored, who
-approved reuse or solved fresh. That is the audit story judges can replay.
-
-## Embed it anywhere (the reusable agent)
-
-Give it a ticket/task in any language — it searches shared memory,
-reuses a verified fix or escalates, executes through your tools, and
-every approved fix teaches every other agent/site.
+Add SolveOnce to any existing website:
 
 ```html
-<!-- any predefined website, ONE line (API derived from script origin) -->
-<script src="https://YOUR-HOST/widget.js"></script>
+<script src="https://YOUR-SOLVEONCE-HOST/widget.js"></script>
 ```
-Downloadable handler — pip wheel / npm tarball / widget bundle on the
-[GitHub release](https://github.com/minowau/solveonce-contextcon/releases),
-`pip install git+https://github.com/minowau/solveonce-contextcon`,
-`npm install github:minowau/solveonce-contextcon`:
-**[docs/handler.md](docs/handler.md)** (config, server env, verify steps).
+
+That is the complete website integration. The widget derives its API
+endpoint from the script origin and provides a multilingual support
+handler backed by the same shared memory as every other client.
+
+| Surface | Integration |
+|---|---|
+| Website | One-line JavaScript widget |
+| React | [`embed/SolveOnceWidget.jsx`](embed/SolveOnceWidget.jsx) |
+| Python | `pip install git+https://github.com/minowau/solveonce-contextcon` |
+| JavaScript | `npm install github:minowau/solveonce-contextcon` |
+| HTTP | `POST /api/agent/run` |
+| Agents | MCP, CLI, Docker, and installable PWA |
+
+Downloadable wheel, npm package, widget bundle, configuration, and
+verification steps: **[Handler guide](docs/handler.md)**.
+
 ```python
 from solveonce import SolveOnceAgent
+
 agent = SolveOnceAgent(name="support-bot", require_human=True)
 agent.register_tool("apply_fix", my_real_fix_function, mutating=True)
-agent.run("database connection pool khatm ho gaya")  # Hindi in, fix out
+result = agent.run("database connection pool khatm ho gaya")
 ```
 
-Widget + React component + Python SDK + REST API (CORS) + MCP + CLI:
-**[docs/handler.md](docs/handler.md)** · [docs/embed.md](docs/embed.md) ·
-live other-website demo at `/embed-demo` · cross-agent learning demo
-`scripts/demo_embed.py`.
+## Proof
 
-**Proof pakka** ([docs/PROOF.md](docs/PROOF.md), real Meko, asserted):
-30 tickets, human-approved first solves, **20/20 repeats reused**,
-first→repeat latency **7,585→4,718 ms measured**, avg tokens
-2,400→120 and steps 6→1 (labelled model), 6/6 multilingual repeats
-reused, human-escalation fix learned, 12 tickets grouped into 7 known
-issues. Requirement map: [docs/challenge2-checklist.md](docs/challenge2-checklist.md).
+Measured against a real Meko datapack with 30 tickets: 10 first-time
+incidents and 20 repeats. Full asserted run: **[docs/PROOF.md](docs/PROOF.md)**.
 
-Tier-1 triage auto-resolves known issues → Tier-2 specialist solves
-fresh/ambiguous → Tier-3 human takes unknown, and the human fix flows
-back into Meko. Every result carries route, customer reply in the
-ticket's language, a support-copilot brief and the decision trace.
+| Measure | First solve | Repeat | Change |
+|---|---:|---:|---:|
+| Correct reuse | — | **20 / 20** | **0 false reuse** |
+| Latency, measured | 7,585 ms | 4,718 ms | **−37.8%** |
+| Tokens, labelled model | 2,400 | 120 | **−95%** |
+| Agent steps, labelled model | 6 | 1 | **−83%** |
+| Multilingual repeats | — | **6 / 6 reused** | Hindi, Spanish, French, German, Portuguese |
 
-## Architecture
+Additional checks:
+
+- An unapproved fix was correctly **not** reused.
+- A human-escalation fix was learned and reused at Tier 1.
+- 12 tickets grouped into 7 known issues, with 5 duplicates linked.
+- A second MCP client retrieved the same resolution from the datapack.
+- Live fault injection recovered **3 / 3** repeated faults through reuse.
+
+Token and step figures use a clearly labelled synthetic cost model;
+reuse correctness, scores, grouping, and latency were measured.
+
+![Benchmark metrics](assets/metrics-chart.png)
+
+## How it works
+
+```text
+Ticket in any language
+        │
+        ▼
+Tier 1 · Triage ── searches Meko memory + knowledge base
+        │
+        ├── verified match ──► reuse fix ──► execute ──► reply + trace
+        │
+        └── no safe match ───► Tier 2 specialist
+                                      │
+                                      └── unknown ──► Tier 3 human
+                                                            │
+                              human-approved fix ◄──────────┘
+                                      │
+                                      ▼
+                         remembered for every agent
+```
+
+1. **Search before solving.** Triage queries memory, knowledge, and
+   conversation context before spending model tokens.
+2. **Reuse safely.** A fix is reused only when semantic score, incident
+   key, signal resonance, detector evidence, and guard checks agree.
+3. **Escalate cleanly.** Fresh or ambiguous work goes to a specialist;
+   unknown work goes to a human with a copilot brief.
+4. **Learn from people.** Only human-approved or human-edited fixes enter
+   shared memory. Rejection feedback is retained as a guardrail.
+5. **Share everywhere.** The website widget, SDK, API, CLI, and MCP
+   clients all read and write the same governed datapack.
+
+Every result includes its route, confidence evidence, customer reply in
+the ticket language, support-copilot brief, execution outcome, and a
+replayable decision trace.
 
 ![SolveOnce architecture](assets/architecture.png)
 
-## Measured result (synthetic dataset, real Meko)
+## Meko integration
 
-30 synthetic incidents = 10 unique root causes + 20 paraphrased repeats,
-run against a local Meko datapack (`solveonce-incidents`):
+Meko is the context layer, not an optional cache. SolveOnce wires
+**23 of the 40 locally available Meko MCP tools**, including:
 
-- **10 solved fresh, 20/20 repeats reused from Meko memory** (66.7% reuse)
-- Repeat memory scores **0.66–0.85**; brand-new incidents scored **≤0.32** —
-  clean separation at the 0.45 reuse threshold, zero false reuses
-- Estimated tokens **72,000 → 26,630 (−63.0%)** and agent steps **180 → 100**
-  under a labelled synthetic cost model (fresh solve 2,400 tok / 6 steps;
-  reuse 120–350 tok tiered / 1–2 steps). Reuse rate, scores and latency are measured;
-  token/step figures are the model, stated as such.
-- Full per-incident results: [`assets/metrics.json`](assets/metrics.json) · [readable table](docs/metrics-table.md)
+- `context_search`, `memory_search`, and `knowledgebase_search`
+- `memory_add` and `memory_promote`
+- Conversation creation, logging, retrieval, and updates
+- Knowledge-base runbook upload and indexing-status checks
+- Versioned resolution artifacts
+- Datapack creation, discovery, description, and metrics
+- Token-usage and self-learning calls where the deployment supports them
 
-![Metrics chart](assets/metrics-chart.png)
+Approved resolutions are stored as structured memory, promoted to shared
+knowledge, ingested as runbooks, versioned as artifacts, and linked to
+their conversation and decision trace.
 
-## Run it
+If Meko is unavailable, SolveOnce uses a local fallback and labels every
+affected result `local-fallback`. A fallback result is never presented
+as a Meko result.
+
+Details: **[Meko MCP guide](docs/meko-mcp.md)** ·
+**[Second-client proof](docs/mcp-proof.json)**
+
+## Why reuse is safe
+
+Generic agent memory optimises recall. SolveOnce optimises **correct
+reuse**: applying the wrong remembered fix is treated as a failure, even
+when it saves tokens.
+
+The reuse engine combines:
+
+- Negation-aware incident classification
+- Multi-candidate reranking across Meko buckets
+- Incident-key agreement and guard vetoes
+- Zero-token detectors compiled from approved fixes
+- Compact phase cards before full-record recall
+- Failure lessons from rejections and mismatches
+- Parameterised workflows instead of instance-specific prose
+- Usefulness decay so stale fixes lose influence
+
+In the same-dataset ablation, naive similarity reuse produced
+**15 false reuses**; SolveOnce reused **20 / 20 correctly with 0 false
+reuse**. See **[benchmark comparison](docs/benchmark-vs-repos.md)**.
+
+The implementation draws on SDO, OpsMem, REM, ReasoningBank, Agent
+Workflow Memory, and G-Memory. The paper-to-code map is in
+**[docs/research.md](docs/research.md)**.
+
+## Challenge 2 coverage
+
+| Requirement | Implementation |
+|---|---|
+| Search memory and knowledge before work | Tier-1 Meko search on every ticket |
+| Learn from every fix | Approved root cause, fix, and verification written back |
+| Share across agents | One datapack for widget, SDK, API, CLI, and MCP |
+| Learn from people | Human approval, editing, rejection, and escalation loop |
+| 30+ tickets with repeats | 10 first solves + 20 repeats |
+| Prove repeat improvement | Time, tokens, and steps in [PROOF.md](docs/PROOF.md) |
+| Human in the loop | Only approved fixes are saved |
+| Known-issue detection | Ticket grouping and duplicate linking |
+| Support copilot | Evidence, suggested fix, reply, and trace per result |
+| Multilingual memory | Shared fixes across Hindi, Spanish, French, German, and Portuguese |
+
+Complete requirement map:
+**[docs/challenge2-checklist.md](docs/challenge2-checklist.md)**.
+
+## Run locally
 
 ```sh
-# 1. Meko (context layer) — local, or link Meko Cloud
+# Start Meko
 curl -fsSL https://mekodata.ai/install.sh | sh
 meko start
 
-# 2. SolveOnce (Python 3.10+, stdlib only)
-python3 app.py            # dashboard: http://127.0.0.1:8099
-python3 scripts/benchmark.py
-python3 -m pytest tests -q   # 30 tests incl. research, ablation, embed
-python3 scripts/proof.py        # Challenge-2 proof pakka (docs/PROOF.md)
-python3 scripts/demo_embed.py   # one agent learns, another reuses
-python3 scripts/realworld_test.py  # live fault-injection recovery test
+# Start SolveOnce
+python3 app.py
+# Dashboard: http://127.0.0.1:8099
 ```
 
-Config via env: `MEKO_BASE_URL` (default `http://127.0.0.1:7777`),
-`MEKO_TOKEN` (default: `meko token`), `MEKO_DATAPACK`
-(default `solveonce-incidents`, auto-created).
+Verify the system:
 
-The same datapack is reachable by any MCP client at
-`http://127.0.0.1:7777/mcp` locally, or `https://mcp.mekodata.ai/mcp` on
-Meko Cloud — so a coding agent, a support bot and this dashboard literally
-share one memory. If Meko is unreachable the app falls back to a local JSON
-store and **labels every result `local-fallback`**; a fallback run is never
-presented as a Meko run.
-
-## How Meko is used (30% of judging)
-
-- **Datapack as governed shared memory** — one datapack per incident domain
-- **`context_search` before solving** — relevance-scored retrieval decides reuse
-- **`memory_add` with metadata** — key, fingerprint, first-seen incident id
-- **Decision traces** — each agent's search/approve/solve step is recorded
-  and returned with the answer; Meko's call log keeps the server-side trace
-- **Score-gated reuse** — threshold + key match, so memory helps without
-  hallucinating applicability
-- **Human approval loop (learn from people)** — a fresh solve is only
-  *proposed*; nothing enters Meko until a human approves (or edits) it in
-  the dashboard. Rejection feedback is itself remembered. Benchmark mode
-  auto-approves and labels that in the trace.
-- **Conversations** — every handling opens/logs a Meko conversation
-  (`conversation_create` / `conversation_add_message`), so incident chats
-  are searchable context, not lost sessions
-- **Knowledge base** — each approved fix is ingested as a runbook document
-  (`knowledgebase_upload_document` presigned POST + `knowledgebase_document_status`
-  poll until `completed`/indexed; triage parses the knowledge bucket too,
-  because promoted memories live there, not in private memory)
-- **Artifacts** — the versioned resolution JSON is stored via
-  `artifact_put` (v1, v2 on human edit)
-- **Learning** — human-approved memories are promoted to shared knowledge
-  (`memory_promote`); verified live: knowledge_count 1, shared_knowledge 1
-- **Second MCP client proof** — an independent agent_id + conversation
-  retrieved a SolveOnce resolution from the same datapack over MCP:
-  [`scripts/mcp_second_client.py`](scripts/mcp_second_client.py) →
-  [`docs/mcp-proof.json`](docs/mcp-proof.json)
-- **Datapack metrics** — `datapack_metrics` wired in the client
-- **Final extent** — 23 of the 40 locally-available Meko MCP tools are wired
-  (context/memory/knowledge search, memory CRUD+promote, conversations
-  create/log/get/list/update, knowledge upload+status, artifact put+get-verify,
-  datapack create/search/list/describe/update/metrics); cloud-only
-  `track_token_usage` + `selflearning_*` are called and degrade labelled
-  locally; only `*_delete*`, `datapack_share*` and `project_*` are deliberately
-  unused (destructive / invites / org filing). Live report:
-  `python3 -m solveonce --coverage` or `GET /api/meko-coverage`
-- Postgres-in-context: Meko exposes no SQL surface in this deployment, so
-  no Postgres claim is made; structured state lives in memory metadata +
-  artifacts instead.
-
-## Research cornerstone
-
-Built on six recent papers, implemented (not just cited) in
-[`solveonce/research.py`](solveonce/research.py) — full map in
-[docs/research.md](docs/research.md):
-
-- **SDO** (arXiv:2610.14547) — approved fixes compile **zero-token detectors**
-  (signal predicate + negative guards) that fire before any model/search cost
-- **OpsMem** (arXiv:2607.11357) — STM diagnostic state × LTM Meko experience,
-  reuse gated by **cross-memory resonance**, not raw similarity
-- **REM** (arXiv:2610.27377) — store a ~100-token **phase card**, recall the
-  full record only behind a struggle gate, **forget** by usefulness decay
-- **ReasoningBank** (arXiv:2509.25140) — lessons from successes **and
-  failures**; contrastive candidate margin gates recall depth
-- **Agent Workflow Memory** (ICML 2025) — parameterized **workflow induction**
-  (`{service}` variables, not instance values)
-- **G-Memory** (arXiv:2506.07398) — **insight / query / interaction** tiers on
-  every memory, shared across the three agents
-
-Real-world check: `python3 scripts/realworld_test.py` injects faults into a
-live local service, applies the remembered fix, verifies recovery — round 2
-(fresh service): 3/3 reused, detectors 3/3, steps 18 → 6
-([docs/realworld-test.json](docs/realworld-test.json); localhost scope,
-labelled, not production users).
-
-## Reuse engine (best-in-market safe reuse)
-
-- **Negation-aware scored classification** — "pool healthy, disk full"
-  resolves to disk; planning/docs/healthy mentions are not recurrences
-- **Multi-candidate rerank** — every Meko hit is scored by fused confidence
-  (semantic + OpsMem resonance + SDO detector + key agreement + bucket
-  consensus + usefulness − guard veto); a correct second hit beats a wrong
-  top hit. Detector corroborates, never substitutes for key agreement
-- **False-negative rescue** — a would-be miss triggers a second, canonical-
-  signal Meko retrieval (`memory_search` + `knowledgebase_search` + expanded
-  `context_search` terms) at zero LLM tokens; memories carry canonical
-  `Signals:` heads so paraphrases share vocabulary
-- **Tiered reuse tokens** — detector+phase-card 120, phase-card 180, full
-  record 350 (labelled synthetic model); hard paraphrase set: 20/20 reused
-  at production threshold, 0 false / 0 missed, F1 1.0
-
-## Judging map
-
-| Criterion | Weight | Where it shows |
-|---|---:|---|
-| Use of Meko | 30% | `context_search`, `memory_add`, conversations, knowledge runbooks, artifacts, `memory_promote` learning, metrics, second-MCP-client proof ([guide](docs/meko-mcp.md), [proof](docs/mcp-proof.json)) |
-| Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −63.0% labelled synthetic model |
-| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 30 tests + CI |
-| Innovation | 15% | Six-paper composition: SDO detectors + OpsMem resonance + REM lifecycle + ReasoningBank failure lessons + AWM workflows + G-Memory tiers ([docs/research.md](docs/research.md)) |
-| Presentation | 10% | Dashboard, captioned 96s demo, deck, metrics chart + table |
-
-## Layout
-
-```
-app.py                  dashboard + JSON API (stdlib http.server)
-solveonce/agents.py     Tier-1 triage / specialist / human + memory contract
-solveonce/agent.py      SolveOnceAgent SDK (tools, execution, approval gates)
-solveonce/support.py    routing, known-issue grouping, copilot brief
-solveonce/i18n.py       multilingual shared memory (hi/es/fr/de/pt)
-embed/                  widget.js, React component, other-website example
-solveonce/meko_client.py  Meko REST client (+ labelled offline fallback)
-data/incidents.json     synthetic benchmark set (30 incidents)
-scripts/benchmark.py    reproducible benchmark -> assets/metrics.json
-tests/                  reuse, non-reuse and playbook tests
-assets/                 metrics, presentation PDF, demo video
-docs/                   architecture + HackerEarth submission draft
+```sh
+python3 scripts/proof.py
+python3 scripts/demo_embed.py
+python3 scripts/realworld_test.py
+python3 -m pytest tests -q
 ```
 
-The resolver is a deterministic synthetic playbook so the benchmark is
-reproducible; swap `solve()` for any LLM/tool agent — the memory contract
-(search → reuse-or-solve → remember) is the product.
+Configuration uses `MEKO_BASE_URL`, `MEKO_TOKEN`, and `MEKO_DATAPACK`.
+Server, authentication, CORS, Docker, and device options are documented
+in the **[handler guide](docs/handler.md)** and
+**[any-device guide](docs/any-device.md)**.
+
+## Documentation
+
+| Guide | Purpose |
+|---|---|
+| [Handler](docs/handler.md) | Download, embed, configure, and verify |
+| [Embed](docs/embed.md) | Widget, React, SDK, REST, and MCP |
+| [Proof](docs/PROOF.md) | Asserted Challenge 2 evidence |
+| [Challenge checklist](docs/challenge2-checklist.md) | Requirement-by-requirement map |
+| [Research](docs/research.md) | Papers and their implementation |
+| [Benchmarks](docs/benchmark-vs-repos.md) | Comparison and ablation |
+| [Any device](docs/any-device.md) | Phone, browser, server, CLI, and agents |
+| [Presentation](assets/solveonce-presentation.pdf) | Project deck |
+
+## Scope and honesty
+
+The benchmark tickets are synthetic, and the bundled resolver is a
+deterministic playbook so results are reproducible. Replace it with any
+LLM or tool-using agent without changing the memory contract:
+
+```text
+search → reuse safely or escalate → human approval → remember → share
+```
+
+That contract is the reusable product.
+
+## License
 
 MIT © Jaswant Prabhas Jupalli
-
-## Any device
-
-Memory lives in the Meko datapack, not the device — phone, tablet, laptop,
-server and coding agents sharing one datapack reuse the same verified fixes,
-each stamped with its `device_id`. Dashboard is responsive + installable
-(PWA), `HOST=0.0.0.0 SOLVEONCE_TOKEN=…` serves your LAN, Docker/compose for
-servers, `python3 -m solveonce "…"` CLI for terminal/Termux/CI, MCP for
-agents, plain HTTP API for Shortcuts. Full matrix: [docs/any-device.md](docs/any-device.md).
-
-## Vs online agent-memory repos
-
-Mem0 (70.9k★), Cognee (34.2k★), Graphiti/Zep (33.9k★), Supermemory
-(32.3k★) and Letta (25.8k★) optimise conversational *recall*
-(LoCoMo/LongMemEval, self-reported). SolveOnce optimises *safe reuse*:
-same-dataset ablation shows naive similarity reuse false-reuses 15/25
-(3/5 adversarial), SolveOnce 20/20 correct with **0 false reuse** at
-−63.0% estimated tokens. Full comparison + honesty notes:
-[docs/benchmark-vs-repos.md](docs/benchmark-vs-repos.md) ·
-`python3 scripts/compare_baselines.py`.
