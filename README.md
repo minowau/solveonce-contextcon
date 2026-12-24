@@ -13,7 +13,7 @@ from each approved resolution.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-**ContextCon: Remember Everything · Challenge 2 — Never Solve It Twice**
+
 
 [Embed](#embed-in-one-line) · [Proof](#proof) · [How it works](#how-it-works) ·
 [Meko](#meko-integration) · [Run locally](#run-locally) · [Documentation](#documentation)
