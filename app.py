@@ -22,6 +22,7 @@ ContextCon: Remember Everything · Challenge 2.</p>
 <div class=stats id=stats></div>
 <p><textarea id=inc>Checkout API failing: database connection pool exhausted, too many connections waiting</textarea></p>
 <button onclick=run()>Handle incident</button>
+<button onclick=runHuman()>Propose fix (human approves)</button>
 <button onclick=demo()>Run 30-incident synthetic demo</button>
 <div id=out></div>
 <script>
@@ -35,6 +36,11 @@ function show(r){document.getElementById('out').innerHTML=
 async function stats(){const s=await j('/api/stats');document.getElementById('stats').innerHTML=
  [['Handled',s.handled],['Reused',s.reused],['Reuse %',s.reuse_pct],['Est. tokens saved',s.tokens_saved],['Meko',s.meko?'connected':'fallback']]
  .map(x=>`<div class=stat><b>${x[1]}</b>${x[0]}</div>`).join('')}
+let lastId=null;
+async function runHuman(){const r=await j('/api/handle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({incident:document.getElementById('inc').value,require_human:true})});lastId=r.incident_id;show(r);
+ document.getElementById('out').innerHTML+=`<div class=card><b>Human approval:</b> nothing is remembered until you approve.<br><button onclick=approve()>✓ Approve + remember in Meko</button><button onclick=reject()>✗ Reject (learn feedback)</button></div>`;stats()}
+async function approve(){show(await j('/api/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({incident_id:lastId})}));stats()}
+async function reject(){const r=await j('/api/reject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({incident_id:lastId,reason:'rejected in dashboard'})});document.getElementById('out').innerHTML=`<div class=card>${JSON.stringify(r,null,2)}</div>`;stats()}
 async function run(){show(await j('/api/handle',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({incident:document.getElementById('inc').value})}));stats()}
 async function demo(){const d=await j('/api/demo',{method:'POST'});show(d.last);stats();
@@ -62,8 +68,14 @@ class H(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
         if self.path == "/api/handle":
-            r = APP.handle(payload.get("incident", ""), f"INC-{len(HISTORY)+1:03d}")
+            r = APP.handle(payload.get("incident", ""), f"INC-{len(HISTORY)+1:03d}", require_human=bool(payload.get("require_human")))
             HISTORY.append(r); self._json(r)
+        elif self.path in ("/api/approve", "/api/reject"):
+            iid = payload.get("incident_id", "")
+            r = (APP.approve(iid, edited_fix=payload.get("edited_fix") or None)
+                 if self.path == "/api/approve" else APP.reject(iid, reason=payload.get("reason", "")))
+            if "error" not in r: HISTORY.append(r)
+            self._json(r)
         elif self.path == "/api/demo":
             incidents = json.loads((ROOT / "data/incidents.json").read_text())
             results = [APP.handle(i["text"], i["id"]) for i in incidents]

@@ -15,7 +15,7 @@ demo still runs offline; every result is labelled with its source so a
 fallback run is never passed off as a Meko run.
 """
 from __future__ import annotations
-import json, os, re, subprocess, urllib.request, urllib.error
+import base64, hashlib, json, os, re, subprocess, urllib.request, urllib.error
 from pathlib import Path
 
 STOP = set("the a an and or to of in on for with is are was were it this that after before when".split())
@@ -107,3 +107,84 @@ class MekoClient:
         except Exception as e:
             return {"meko": False, "base": self.base, "datapack": self.datapack_name,
                     "error": str(e), "fallback_memories": len(self._fallback)}
+
+
+    # --- Meko MCP surfaces: conversations, knowledge, artifacts, learning ---
+    def _mcp(self, tool, args):
+        body={"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}
+        req=urllib.request.Request(self.base+"/mcp",data=json.dumps(body).encode(),
+            headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream",
+                     **({"Authorization":f"Bearer {self.token}"} if self.token else {})})
+        with urllib.request.urlopen(req,timeout=30) as r: data=json.loads(r.read())
+        if "error" in data: raise RuntimeError(str(data["error"])[:300])
+        res=data.get("result",{})
+        if res.get("isError"): raise RuntimeError(str(res)[:300])
+        # unwrap text content JSON when present
+        for c in res.get("content",[]) or []:
+            if c.get("type")=="text":
+                try: return json.loads(c["text"])
+                except Exception: return {"text":c["text"]}
+        return res.get("structuredContent",res)
+
+    def start_conversation(self, title, agent_id="solveonce:triage"):
+        try:
+            pid=self.ensure_datapack()
+            r=self._mcp("conversation_create",{"datapack_id":pid,"title":title,"agent_id":agent_id})
+            cid=r.get("conversation_id") or r.get("id") or (r.get("data") or {}).get("conversation_id")
+            return {"source":"meko","conversation_id":cid,"result":r}
+        except Exception as e:
+            return {"source":"local-fallback","conversation_id":None,"error":str(e)[:200]}
+
+    def log_conversation(self, conversation_id, incident, outcome, agent_id="solveonce:resolver"):
+        if not conversation_id: return {"source":"local-fallback"}
+        try:
+            r=self._mcp("conversation_add_message",{"conversation_id":conversation_id,
+                "datapack_id":self.ensure_datapack(),"agent_id":agent_id,
+                "input":incident,"output":outcome})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+
+    def upload_knowledge(self, filename, text, conversation_id, agent_id="solveonce:resolver"):
+        """Ingest a runbook/resolution doc into the Meko knowledge base."""
+        if not conversation_id: return {"source":"local-fallback"}
+        raw=text.encode()
+        try:
+            r=self._mcp("knowledgebase_upload_document",{"datapack_id":self.ensure_datapack(),
+                "conversation_id":conversation_id,"agent_id":agent_id,"filename":filename,
+                "size":len(raw),"content_hash":hashlib.sha256(raw).hexdigest(),
+                "content_head_base64":base64.b64encode(raw).decode()})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+
+    def put_artifact(self, filename, obj, conversation_id, agent_id="solveonce:resolver"):
+        """Store the versioned resolution JSON as a Meko artifact."""
+        if not conversation_id: return {"source":"local-fallback"}
+        raw=json.dumps(obj,indent=2).encode()
+        try:
+            r=self._mcp("artifact_put",{"datapack_id":self.ensure_datapack(),
+                "conversation_id":conversation_id,"agent_id":agent_id,"filename":filename,
+                "content_type":"application/json","content_base64":base64.b64encode(raw).decode()})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+
+    def promote(self, memory_ids, conversation_id, agent_id="solveonce:human-reviewer"):
+        """Learning loop: human-approved memories are promoted to knowledge."""
+        ids=[i for i in (memory_ids or []) if i and not str(i).startswith("local-")]
+        if not conversation_id or not ids: return {"source":"local-fallback","promoted":0}
+        try:
+            r=self._mcp("memory_promote",{"datapack_id":self.ensure_datapack(),
+                "conversation_id":conversation_id,"agent_id":agent_id,"memory_ids":ids})
+            return {"source":"meko","promoted":len(ids),"result":r}
+        except Exception as e: return {"source":"local-fallback","promoted":0,"error":str(e)[:200]}
+
+    def metrics(self):
+        try:
+            conv=self.start_conversation("SolveOnce metrics")
+            r=self._mcp("datapack_metrics",{"datapack_id":self.ensure_datapack(),"days":30,"conversation_id":conv.get("conversation_id")})
+            return {"source":"meko","metrics":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+
+    def describe(self):
+        try:
+            return {"source":"meko","datapack":self._req("GET",f"/api/v1/datapacks/{self.ensure_datapack()}").get("data",{})}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}

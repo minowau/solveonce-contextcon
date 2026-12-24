@@ -54,7 +54,7 @@ meko start
 # 2. SolveOnce (Python 3.10+, stdlib only)
 python3 app.py            # dashboard: http://127.0.0.1:8099
 python3 scripts/benchmark.py
-python3 -m pytest tests -q   # 9 tests: reuse, threshold, key-mismatch, fallback labelling, trace
+python3 -m pytest tests -q   # 11 tests: reuse, threshold, key-mismatch, fallback labelling, trace
 ```
 
 Config via env: `MEKO_BASE_URL` (default `http://127.0.0.1:7777`),
@@ -77,14 +77,35 @@ presented as a Meko run.
   and returned with the answer; Meko's call log keeps the server-side trace
 - **Score-gated reuse** — threshold + key match, so memory helps without
   hallucinating applicability
+- **Human approval loop (learn from people)** — a fresh solve is only
+  *proposed*; nothing enters Meko until a human approves (or edits) it in
+  the dashboard. Rejection feedback is itself remembered. Benchmark mode
+  auto-approves and labels that in the trace.
+- **Conversations** — every handling opens/logs a Meko conversation
+  (`conversation_create` / `conversation_add_message`), so incident chats
+  are searchable context, not lost sessions
+- **Knowledge base** — each approved fix is ingested as a runbook document
+  (`knowledgebase_upload_document`)
+- **Artifacts** — the versioned resolution JSON is stored via
+  `artifact_put` (v1, v2 on human edit)
+- **Learning** — human-approved memories are promoted to shared knowledge
+  (`memory_promote`); verified live: knowledge_count 1, shared_knowledge 1
+- **Second MCP client proof** — an independent agent_id + conversation
+  retrieved a SolveOnce resolution from the same datapack over MCP:
+  [`scripts/mcp_second_client.py`](scripts/mcp_second_client.py) →
+  [`docs/mcp-proof.json`](docs/mcp-proof.json)
+- **Datapack metrics** — `datapack_metrics` wired in the client
+- Postgres-in-context: Meko exposes no SQL surface in this deployment, so
+  no Postgres claim is made; structured state lives in memory metadata +
+  artifacts instead.
 
 ## Judging map
 
 | Criterion | Weight | Where it shows |
 |---|---:|---|
-| Use of Meko | 30% | `context_search` before solving, `memory_add` with metadata, one governed datapack, MCP sharing ([guide](docs/meko-mcp.md)) |
-| Impact | 25% | 20/20 repeats reused; est. tokens −56.9% under labelled synthetic model |
-| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 9 tests + CI |
+| Use of Meko | 30% | `context_search`, `memory_add`, conversations, knowledge runbooks, artifacts, `memory_promote` learning, metrics, second-MCP-client proof ([guide](docs/meko-mcp.md), [proof](docs/mcp-proof.json)) |
+| Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −56.9% labelled synthetic model |
+| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 11 tests + CI |
 | Innovation | 15% | Three agents, one memory; reviewer rejects stale/key-mismatched reuse |
 | Presentation | 10% | Dashboard, captioned 96s demo, deck, metrics chart + table |
 

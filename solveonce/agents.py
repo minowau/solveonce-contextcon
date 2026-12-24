@@ -76,9 +76,18 @@ class SolveOnce:
     def __init__(self, meko: MekoClient | None = None, threshold=0.45):
         self.meko = meko or MekoClient()
         self.threshold = threshold
+        self.pending = {}   # incident_id -> proposed resolution awaiting a human
+        self._conv = None
 
-    def handle(self, incident: str, incident_id="INC-?") -> dict:
+    def handle(self, incident: str, incident_id="INC-?", require_human=False) -> dict:
+        """require_human=True: a fresh solve is only *proposed*; nothing is
+        written to Meko until approve() — the human learns the system.
+        Benchmark/demo use auto-approval, labelled in the trace."""
         t0 = time.time(); trace = []
+        if self._conv is None:
+            conv = self.meko.start_conversation("SolveOnce incident handling")
+            self._conv = conv.get("conversation_id")
+            trace.append({"agent":"system","action":"meko.conversation_create","source":conv["source"]})
         # 1. Triage: memory first
         hits = self.meko.search(incident, agent_id="triage-agent")
         trace.append({"agent": "triage", "action": "meko.context_search",
@@ -94,15 +103,31 @@ class SolveOnce:
             if current["key"] == best["key"]:
                 trace.append({"agent": "reviewer", "action": "reuse-approved",
                               "score": best_score, "key": best["key"]})
-                return self._result(incident_id, incident, best, reused=True,
-                                    score=best_score, trace=trace, t0=t0, steps=2)
+                self.meko.log_conversation(self._conv, incident,
+                    f"Reused verified fix ({best['key']}, score {best_score:.3f}): {best['fix']}")
+                trace.append({"agent":"system","action":"meko.conversation_add_message"})
+                r = self._result(incident_id, incident, best, reused=True,
+                                 score=best_score, trace=trace, t0=t0, steps=2)
+                r["status"] = "reused"; return r
             trace.append({"agent": "reviewer", "action": "reuse-rejected-key-mismatch",
                           "score": best_score})
-        # 3. Resolver: solve once, remember forever
+        # 3. Resolver: solve once; a human approves before it is remembered
         sol = solve(incident)
         record = {**sol, "incident": incident, "fingerprint": fingerprint(incident),
-                  "first_seen_id": incident_id}
-        text = (f"Incident {incident_id}: {incident}\nRoot cause: {sol['root_cause']}\n"
+                  "first_seen_id": incident_id, "version": 1}
+        if require_human:
+            self.pending[incident_id] = {"record": record, "trace": trace, "t0": t0,
+                                         "score": best_score, "status": "pending-human-approval"}
+            trace.append({"agent":"human","action":"approval-requested","key":sol["key"]})
+            r = self._result(incident_id, incident, record, reused=False,
+                             score=best_score, trace=trace, t0=t0, steps=sol["steps"])
+            r["status"] = "pending-human-approval"; return r
+        trace.append({"agent":"human","action":"auto-approved-benchmark-mode"})
+        return self._remember(incident_id, record, trace, best_score, t0)
+
+    def _remember(self, incident_id, record, trace, score, t0):
+        sol = record
+        text = (f"Incident {incident_id}: {record['incident']}\nRoot cause: {sol['root_cause']}\n"
                 f"Fix: {sol['fix']}\nVerification: {sol['verification']}\n"
                 f"SOLVEONCE_JSON:{json.dumps(record)}")
         saved = self.meko.remember(text, agent_id="resolver-agent",
@@ -110,8 +135,53 @@ class SolveOnce:
                                              "fingerprint": record["fingerprint"]})
         trace.append({"agent": "resolver", "action": "solved+meko.memory_add",
                       "key": sol["key"], "source": saved["source"]})
-        return self._result(incident_id, incident, record, reused=False,
-                            score=best_score, trace=trace, t0=t0, steps=sol["steps"])
+        # More Meko surfaces, each labelled by source in the trace:
+        res = saved.get("result") or {}
+        mid = res.get("id") or (res.get("data") or {}).get("id") or res.get("memory_id")
+        if not mid and saved["source"] == "meko":
+            # REST memory_add may not echo the id; fetch newest via MCP
+            try:
+                allm = self.meko._mcp("memory_get_all", {"datapack_id": self.meko.ensure_datapack(),
+                                       "conversation_id": self._conv or "x"})
+                mems = allm.get("memories", [])
+                mid = mems[0]["id"] if mems else None
+            except Exception:
+                mid = None
+        art = self.meko.put_artifact(f"resolution-{record['key']}-v{record.get('version',1)}.json", record, self._conv)
+        trace.append({"agent":"resolver","action":"meko.artifact_put","source":art["source"]})
+        kb = self.meko.upload_knowledge(f"runbook-{record['key']}.md",
+            f"# Runbook: {record['key']}\n\nIncident: {record['incident']}\n\nRoot cause: {sol['root_cause']}\n\nFix: {sol['fix']}\n\nVerification: {sol['verification']}\n", self._conv)
+        trace.append({"agent":"resolver","action":"meko.knowledgebase_upload","source":kb["source"]})
+        prom = self.meko.promote([mid], self._conv)
+        trace.append({"agent":"human","action":"meko.memory_promote-learning","source":prom["source"],"promoted":prom.get("promoted",0)})
+        self.meko.log_conversation(self._conv, record["incident"],
+            f"Resolved ({sol['key']}): {sol['fix']} Verified: {sol['verification']}")
+        trace.append({"agent":"system","action":"meko.conversation_add_message"})
+        r = self._result(incident_id, record["incident"], record, reused=False,
+                         score=score, trace=trace, t0=t0, steps=sol["steps"])
+        r["status"] = "remembered"; return r
+
+    def approve(self, incident_id, edited_fix=None, approver="human"):
+        """Human approves (optionally edits) a proposed fix -> remembered + promoted."""
+        item = self.pending.pop(incident_id, None)
+        if not item: return {"error": "no pending proposal", "incident_id": incident_id}
+        record = item["record"]
+        if edited_fix:
+            record = {**record, "fix": edited_fix, "version": record.get("version",1)+1,
+                      "edited_by": approver}
+        item["trace"].append({"agent":"human","action":"approved"+("-with-edit" if edited_fix else ""),
+                              "approver": approver})
+        return self._remember(incident_id, record, item["trace"], item["score"], item["t0"])
+
+    def reject(self, incident_id, reason="", approver="human"):
+        """Human rejects: nothing remembered; feedback itself is learned."""
+        item = self.pending.pop(incident_id, None)
+        if not item: return {"error": "no pending proposal", "incident_id": incident_id}
+        fb = self.meko.remember(
+            f"Human rejected proposed fix for {incident_id} ({item['record']['key']}): {reason}",
+            agent_id="human-reviewer", metadata={"kind":"human-feedback","key":item["record"]["key"]})
+        return {"incident_id": incident_id, "status": "rejected-not-remembered",
+                "reason": reason, "feedback_source": fb["source"]}
 
     def _result(self, iid, incident, sol, reused, score, trace, t0, steps):
         # Synthetic token model, labelled as such everywhere it is shown:

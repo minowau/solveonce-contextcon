@@ -20,7 +20,7 @@ def test_second_time_reuses_memory():
     assert first["reused_memory"] is False
     assert second["reused_memory"] is True
     assert second["est_tokens"] < first["est_tokens"]
-    assert second["decision_trace"][0]["agent"] == "triage"
+    assert any(t["agent"]=="triage" for t in second["decision_trace"])
 
 def test_unrelated_incident_not_reused():
     app = offline()
@@ -48,7 +48,7 @@ def test_fallback_is_labelled():
     app = offline()
     r = app.handle("TLS certificate expired", "INC-1")
     assert r["memory_source"] == "local-fallback"
-    assert r["decision_trace"][-1]["source"] == "local-fallback"
+    assert any(t.get("source")=="local-fallback" for t in r["decision_trace"])
 
 def test_unknown_escalates():
     r = offline().handle("quantum flux capacitor humming", "INC-9")
@@ -61,8 +61,31 @@ def test_trace_and_tokens_on_reuse():
     r = app.handle("queue backlog consumer lag again", "INC-2")
     assert r["reused_memory"] is True
     assert r["est_tokens"] == 350 and r["agent_steps"] == 2
-    assert [t["agent"] for t in r["decision_trace"]] == ["triage", "reviewer"]
+    assert [t["agent"] for t in r["decision_trace"] if t["agent"] in ("triage","reviewer")] == ["triage", "reviewer"]
 
 def test_fingerprint_stable():
     from solveonce.agents import fingerprint
     assert fingerprint("Pool Exhausted!") == fingerprint("exhausted pool")
+
+
+def test_human_approval_gate():
+    app = offline()
+    r = app.handle("connection pool exhausted, too many connections", "INC-H1", require_human=True)
+    assert r["status"] == "pending-human-approval"
+    # not remembered yet: a repeat must not reuse
+    r2 = app.handle("connection pool exhausted again", "INC-H2", require_human=True)
+    assert r2["reused_memory"] is False
+    approved = app.approve("INC-H1")
+    assert approved["status"] == "remembered"
+    r3 = app.handle("connection pool exhausted under peak", "INC-H3")
+    assert r3["reused_memory"] is True
+
+def test_human_reject_and_edit():
+    app = offline()
+    app.handle("TLS certificate expired", "INC-H4", require_human=True)
+    rej = app.reject("INC-H4", reason="wrong runbook")
+    assert rej["status"] == "rejected-not-remembered"
+    app.handle("disk full no space left", "INC-H5", require_human=True)
+    ed = app.approve("INC-H5", edited_fix="Rotate logs daily; alert at 70%.")
+    assert ed["fix"].startswith("Rotate logs")
+    assert app.approve("INC-nope").get("error")

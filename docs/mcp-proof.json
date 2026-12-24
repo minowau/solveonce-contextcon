@@ -1,0 +1,7 @@
+{
+  "second_client_agent_id": "second-client:proof",
+  "datapack": "solveonce-incidents",
+  "conversation_created": true,
+  "found_resolution": true,
+  "raw_excerpt": "{\"results\": {\"knowledge_base\": [], \"memory\": [{\"id\": \"26c77d26-adfb-4213-bcab-bdab96521d9e\", \"memory\": \"Incident INC-001: Checkout API failing: database connection pool exhausted, too many connections waiting\\nRoot cause: Pool size below peak concurrency; leaked connections from unclosed cursors.\\nFix: Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%.\\nVerification: Load test at peak concurrency: zero pool-wait timeouts for 30 min.\\nSOLVEONCE_JSON:{\\\"key\\\": \\\"db-pool-exhaustion\\\", \\\"root_cause\\\": \\\"Pool size below peak concurrency; leaked connections from unclosed cursors.\\\", \\\"fix\\\": \\\"Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%.\\\", \\\"verification\\\": \\\"Load test at peak concurrency: zero pool-wait timeouts for 30 min.\\\", \\\"steps\\\": 6, \\\"incident\\\": \\\"Checkout API failing: database connection pool exhausted, too many connections waiting\\\", \\\"fingerprint\\\": \\\"9b0ebb186eb0\\\", \\\"first_seen_id\\\": \\\"INC-001\\\"}\", \"hash\": \"27d9c7d1545db62057a503d98777fdd0\", \"metadata\": {\"fingerprint\": \"9b0ebb186eb0\", \"key\": \"db-pool-exhaustion\", \"kind\": \"incident-resolution\", \"meko_agent_id\": \"resolver-a"
+}
