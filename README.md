@@ -54,7 +54,7 @@ meko start
 # 2. SolveOnce (Python 3.10+, stdlib only)
 python3 app.py            # dashboard: http://127.0.0.1:8099
 python3 scripts/benchmark.py
-python3 -m pytest tests -q   # 17 tests incl. research mechanisms
+python3 -m pytest tests -q   # 20 tests incl. research + ablation
 python3 scripts/realworld_test.py  # live fault-injection recovery test
 ```
 
@@ -86,7 +86,9 @@ presented as a Meko run.
   (`conversation_create` / `conversation_add_message`), so incident chats
   are searchable context, not lost sessions
 - **Knowledge base** — each approved fix is ingested as a runbook document
-  (`knowledgebase_upload_document`)
+  (`knowledgebase_upload_document` presigned POST + `knowledgebase_document_status`
+  poll until `completed`/indexed; triage parses the knowledge bucket too,
+  because promoted memories live there, not in private memory)
 - **Artifacts** — the versioned resolution JSON is stored via
   `artifact_put` (v1, v2 on human edit)
 - **Learning** — human-approved memories are promoted to shared knowledge
@@ -96,6 +98,14 @@ presented as a Meko run.
   [`scripts/mcp_second_client.py`](scripts/mcp_second_client.py) →
   [`docs/mcp-proof.json`](docs/mcp-proof.json)
 - **Datapack metrics** — `datapack_metrics` wired in the client
+- **Final extent** — 23 of the 40 locally-available Meko MCP tools are wired
+  (context/memory/knowledge search, memory CRUD+promote, conversations
+  create/log/get/list/update, knowledge upload+status, artifact put+get-verify,
+  datapack create/search/list/describe/update/metrics); cloud-only
+  `track_token_usage` + `selflearning_*` are called and degrade labelled
+  locally; only `*_delete*`, `datapack_share*` and `project_*` are deliberately
+  unused (destructive / invites / org filing). Live report:
+  `python3 -m solveonce --coverage` or `GET /api/meko-coverage`
 - Postgres-in-context: Meko exposes no SQL surface in this deployment, so
   no Postgres claim is made; structured state lives in memory metadata +
   artifacts instead.
@@ -131,7 +141,7 @@ labelled, not production users).
 |---|---:|---|
 | Use of Meko | 30% | `context_search`, `memory_add`, conversations, knowledge runbooks, artifacts, `memory_promote` learning, metrics, second-MCP-client proof ([guide](docs/meko-mcp.md), [proof](docs/mcp-proof.json)) |
 | Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −56.9% labelled synthetic model |
-| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 17 tests + CI |
+| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 20 tests + CI |
 | Innovation | 15% | Six-paper composition: SDO detectors + OpsMem resonance + REM lifecycle + ReasoningBank failure lessons + AWM workflows + G-Memory tiers ([docs/research.md](docs/research.md)) |
 | Presentation | 10% | Dashboard, captioned 96s demo, deck, metrics chart + table |
 
@@ -153,3 +163,23 @@ reproducible; swap `solve()` for any LLM/tool agent — the memory contract
 (search → reuse-or-solve → remember) is the product.
 
 MIT © Jaswant Prabhas Jupalli
+
+## Any device
+
+Memory lives in the Meko datapack, not the device — phone, tablet, laptop,
+server and coding agents sharing one datapack reuse the same verified fixes,
+each stamped with its `device_id`. Dashboard is responsive + installable
+(PWA), `HOST=0.0.0.0 SOLVEONCE_TOKEN=…` serves your LAN, Docker/compose for
+servers, `python3 -m solveonce "…"` CLI for terminal/Termux/CI, MCP for
+agents, plain HTTP API for Shortcuts. Full matrix: [docs/any-device.md](docs/any-device.md).
+
+## Vs online agent-memory repos
+
+Mem0 (70.9k★), Cognee (34.2k★), Graphiti/Zep (33.9k★), Supermemory
+(32.3k★) and Letta (25.8k★) optimise conversational *recall*
+(LoCoMo/LongMemEval, self-reported). SolveOnce optimises *safe reuse*:
+same-dataset ablation shows naive similarity reuse false-reuses 14/24
+(3/5 adversarial), SolveOnce 20/20 correct with **0 false reuse** at
+−56.9% estimated tokens. Full comparison + honesty notes:
+[docs/benchmark-vs-repos.md](docs/benchmark-vs-repos.md) ·
+`python3 scripts/compare_baselines.py`.

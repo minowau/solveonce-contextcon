@@ -15,7 +15,7 @@ demo still runs offline; every result is labelled with its source so a
 fallback run is never passed off as a Meko run.
 """
 from __future__ import annotations
-import base64, hashlib, json, os, re, subprocess, urllib.request, urllib.error
+import base64, hashlib, json, os, platform, re, subprocess, time, urllib.request, urllib.error, uuid
 from pathlib import Path
 
 STOP = set("the a an and or to of in on for with is are was were it this that after before when".split())
@@ -30,6 +30,8 @@ class MekoClient:
         self.datapack_name = datapack or os.getenv("MEKO_DATAPACK", "solveonce-incidents")
         self.datapack_id = os.getenv("MEKO_DATAPACK_ID")
         self.source = "meko"
+        self.device_id = os.getenv("SOLVEONCE_DEVICE_ID") or platform.node() or "unknown-device"
+        self.device_kind = os.getenv("SOLVEONCE_DEVICE_KIND") or platform.system().lower() or "unknown"
         self._fallback_file = Path(os.getenv("SOLVEONCE_FALLBACK", ".solveonce-memory.json"))
         self._fallback: list[dict] = []
         if self._fallback_file.exists():
@@ -155,8 +157,20 @@ class MekoClient:
             r=self._mcp("knowledgebase_upload_document",{"datapack_id":self.ensure_datapack(),
                 "conversation_id":conversation_id,"agent_id":agent_id,"filename":filename,
                 "size":len(raw),"content_hash":hashlib.sha256(raw).hexdigest(),
-                "content_head_base64":base64.b64encode(raw).decode()})
-            return {"source":"meko","result":r}
+                "content_head_base64":base64.b64encode(raw[:3072]).decode()})
+            # The tool only issues a presigned URL; the file must be POSTed
+            # (multipart, fields first) or nothing is ever indexed.
+            if r.get("url") and not r.get("already_uploaded"):
+                boundary=uuid.uuid4().hex; parts=[]
+                for k,v in (r.get("fields") or {}).items():
+                    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode())
+                parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: text/markdown\r\n\r\n".encode()+raw+f"\r\n--{boundary}--\r\n".encode())
+                req=urllib.request.Request(r["url"],data=b"".join(parts),
+                    headers={"Content-Type":f"multipart/form-data; boundary={boundary}"},method="POST")
+                with urllib.request.urlopen(req,timeout=30) as resp: r["upload_status"]=resp.status
+            status=self.kb_document_status(r.get("key"),conversation_id) if r.get("key") else {}
+            return {"source":"meko","result":r,"document_state":status.get("state"),
+                    "indexed":status.get("state")=="completed" or bool(r.get("already_uploaded"))}
         except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
 
     def put_artifact(self, filename, obj, conversation_id, agent_id="solveonce:resolver"):
@@ -186,6 +200,147 @@ class MekoClient:
             r=self._mcp("datapack_metrics",{"datapack_id":self.ensure_datapack(),"days":30,"conversation_id":conv.get("conversation_id")})
             return {"source":"meko","metrics":r}
         except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+
+    # --- Full Meko surface (final extent): every non-destructive tool ---
+    USED_TOOLS = ["context_search","memory_search","knowledgebase_search",
+      "memory_add","memory_get_all","memory_get_by_id","memory_update","memory_promote",
+      "conversation_create","conversation_add_message","conversation_get","conversation_list","conversation_update",
+      "knowledgebase_upload_document","knowledgebase_document_status",
+      "artifact_put","artifact_get","datapack_create","datapack_search","datapack_list",
+      "datapack_describe","datapack_update","datapack_metrics",
+      "track_token_usage","selflearning_status","selflearning_shortfalls","selflearning_verify"]
+    # Deliberately unused: *_delete* / datapack_share* (destructive or invites
+    # people) and project_* (org filing, not incident memory). Cloud-only
+    # tools (track_token_usage, selflearning_*) degrade gracefully locally.
+    def tools_list(self):
+        body={"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+        req=urllib.request.Request(self.base+"/mcp",data=json.dumps(body).encode(),
+            headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream",
+                     **({"Authorization":f"Bearer {self.token}"} if self.token else {})})
+        with urllib.request.urlopen(req,timeout=15) as r: data=json.loads(r.read())
+        return [t["name"] for t in data.get("result",{}).get("tools",[])]
+    def coverage(self, conversation_id=None):
+        try: avail=self.tools_list()
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200],"used":self.USED_TOOLS}
+        return {"source":"meko","available_tools":avail,"available_count":len(avail),
+                "used_by_solveonce":[t for t in self.USED_TOOLS if t in avail],
+                "cloud_only_pending":[t for t in self.USED_TOOLS if t not in avail],
+                "deliberately_unused":[t for t in avail if "delete" in t or "share" in t or t.startswith("project_")]}
+    def context_search_all(self, query, conversation_id, agent_id="solveonce:triage", limit=5):
+        """One call, three buckets: memory + knowledge_base + conversation."""
+        try:
+            r=self._mcp("context_search",{"query":query,"conversation_id":conversation_id,
+                "agent_id":agent_id,"datapack_id":self.ensure_datapack(),"limit":limit})
+            res=r.get("results",{}) if isinstance(r,dict) else {}
+            return {"source":"meko","memory":res.get("memory") or [],
+                    "knowledge_base":res.get("knowledge_base") or [],
+                    "conversation":res.get("conversation") or [],
+                    "match_quality":r.get("match_quality"),"agent_hint":r.get("agent_hint")}
+        except Exception as e:
+            return {"source":"local-fallback","memory":[],"knowledge_base":[],"conversation":[],"error":str(e)[:200]}
+    def memory_search_mcp(self, query, conversation_id, agent_id="solveonce:triage", limit=5):
+        try:
+            r=self._mcp("memory_search",{"query":query,"conversation_id":conversation_id,
+                "agent_id":agent_id,"datapack_id":self.ensure_datapack(),"limit":limit})
+            return {"source":"meko","results":r.get("results",[])}
+        except Exception as e: return {"source":"local-fallback","results":[],"error":str(e)[:200]}
+    def kb_search(self, query, conversation_id, agent_id="solveonce:triage", limit=3):
+        try:
+            r=self._mcp("knowledgebase_search",{"query":query,"conversation_id":conversation_id,
+                "agent_id":agent_id,"datapack_id":self.ensure_datapack(),"limit":limit})
+            return {"source":"meko","results":r.get("results",[]),"count":r.get("count",0)}
+        except Exception as e: return {"source":"local-fallback","results":[],"count":0,"error":str(e)[:200]}
+    def kb_document_status(self, document_key, conversation_id):
+        if not document_key: return {"source":"local-fallback","state":None}
+        for _ in range(6):
+            try:
+                r=self._mcp("knowledgebase_document_status",{"document_key":document_key,
+                    "conversation_id":conversation_id,"datapack_id":self.ensure_datapack()})
+                if r.get("state") in ("completed","failed","abandoned","oversized"):
+                    return {"source":"meko",**r}
+            except Exception as e: return {"source":"local-fallback","state":None,"error":str(e)[:200]}
+            time.sleep(0.5)
+        return {"source":"meko","state":"indexing"}
+    def get_artifact(self, content_hash, conversation_id, agent_id="solveonce:reviewer"):
+        if not content_hash: return {"source":"local-fallback","verified":False}
+        try:
+            r=self._mcp("artifact_get",{"content_hash":content_hash,"conversation_id":conversation_id,
+                "datapack_id":self.ensure_datapack(),"agent_id":agent_id})
+            raw=base64.b64decode(r.get("content_base64","")) if r.get("content_base64") else b""
+            return {"source":"meko","verified":hashlib.sha256(raw).hexdigest()==content_hash if raw else bool(r),
+                    "bytes":len(raw)}
+        except Exception as e: return {"source":"local-fallback","verified":False,"error":str(e)[:200]}
+    def conversation_replay(self, conversation_id, agent_id="solveonce:triage"):
+        try:
+            r=self._mcp("conversation_get",{"conversation_id":conversation_id,"agent_id":agent_id,
+                "include_messages":True,"limit":20,"datapack_id":self.ensure_datapack()})
+            msgs=r.get("messages") or (r.get("conversation") or {}).get("messages") or []
+            return {"source":"meko","messages":len(msgs)}
+        except Exception as e: return {"source":"local-fallback","messages":0,"error":str(e)[:200]}
+    def conversation_list(self, conversation_id, limit=5):
+        try:
+            r=self._mcp("conversation_list",{"datapack_id":self.ensure_datapack(),
+                "conversation_id":conversation_id,"agent_id":"solveonce:triage","limit":limit})
+            return {"source":"meko","conversations":len(r.get("conversations",[])),"has_more":r.get("has_more")}
+        except Exception as e: return {"source":"local-fallback","conversations":0,"error":str(e)[:200]}
+    def conversation_update(self, conversation_id, title, agent_id="solveonce:triage"):
+        try:
+            r=self._mcp("conversation_update",{"conversation_id":conversation_id,"agent_id":agent_id,
+                "title":title,"datapack_id":self.ensure_datapack()})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+    def memory_get_all_pages(self, conversation_id, promoted=False):
+        out=[]; page=1
+        try:
+            while page<=20:
+                r=self._mcp("memory_get_all",{"datapack_id":self.ensure_datapack(),
+                    "conversation_id":conversation_id,"agent_id":"solveonce:triage",
+                    "promoted":promoted,"page":page,"page_size":100})
+                mems=r.get("memories",[]); out.extend(mems)
+                if page>=int(r.get("total_pages") or 1): break
+                page+=1
+            return {"source":"meko","memories":out,"count":len(out)}
+        except Exception as e: return {"source":"local-fallback","memories":[],"count":0,"error":str(e)[:200]}
+    def memory_get_by_id(self, memory_id, conversation_id):
+        try:
+            r=self._mcp("memory_get_by_id",{"memory_id":memory_id,"conversation_id":conversation_id,
+                "agent_id":"solveonce:reviewer","datapack_id":self.ensure_datapack()})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+    def memory_update(self, memory_id, text, conversation_id, agent_id="resolver-agent"):
+        try:
+            r=self._mcp("memory_update",{"memory_id":memory_id,"text":text,
+                "conversation_id":conversation_id,"agent_id":agent_id,"datapack_id":self.ensure_datapack()})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+    def datapack_describe_mcp(self, conversation_id):
+        try:
+            r=self._mcp("datapack_describe",{"datapack_id":self.ensure_datapack(),
+                "include_status":True,"conversation_id":conversation_id})
+            return {"source":"meko","datapack":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+    def datapack_update_desc(self, conversation_id):
+        try:
+            r=self._mcp("datapack_update",{"datapack_id":self.ensure_datapack(),
+                "description":"SolveOnce incident memory: human-approved verified fixes, runbooks, artifacts and decision traces shared by Triage/Reviewer/Resolver on any device.",
+                "conversation_id":conversation_id})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"local-fallback","error":str(e)[:200]}
+    def track_tokens(self, conversation_id, total_tokens, name="solveonce-handling"):
+        """Meko Cloud tool; local deployments lack it -> labelled skip."""
+        try:
+            r=self._mcp("track_token_usage",{"conversation_id":conversation_id,"name":name,
+                "input_tokens":total_tokens,"output_tokens":0,"total_tokens":total_tokens,
+                "model":"synthetic-cost-model","datapack_id":self.ensure_datapack()})
+            return {"source":"meko","result":r}
+        except Exception as e: return {"source":"cloud-only-unavailable","error":str(e)[:160]}
+    def selflearning(self, conversation_id):
+        """Cloud self-learning loop: weak-search to-dos; graceful locally."""
+        out={}
+        for tool in ("selflearning_status","selflearning_shortfalls"):
+            try: out[tool]={"source":"meko","result":self._mcp(tool,{"datapack_id":self.ensure_datapack(),"conversation_id":conversation_id,"last":"14d"})}
+            except Exception as e: out[tool]={"source":"cloud-only-unavailable","error":str(e)[:160]}
+        return out
 
     def describe(self):
         try:

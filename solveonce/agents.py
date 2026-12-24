@@ -102,8 +102,26 @@ class SolveOnce:
         margin = (candidates[0]["score"]-candidates[1]["score"]) if len(candidates)>1 else 1.0
         # 1. Triage: memory first (OpsMem STM state in trace)
         hits = self.meko.search(incident, agent_id="triage-agent")
+        buckets = self.meko.context_search_all(incident, self._conv)
+        kb_hits = buckets.get("knowledge_base") or []
         trace.append({"agent": "triage", "action": "meko.context_search",
-                      "hits": len(hits), "source": self.meko.source})
+                      "hits": len(hits), "source": self.meko.source,
+                      "buckets": {k: len(buckets.get(k) or []) for k in
+                                  ("memory", "knowledge_base", "conversation")},
+                      "match_quality": buckets.get("match_quality"),
+                      "device": getattr(self.meko, "device_id", None)})
+        # Promoted memories leave private memory and live in the knowledge
+        # bucket, so triage must parse every context_search bucket.
+        for bucket in ("knowledge_base", "conversation"):
+            for h in buckets.get(bucket) or []:
+                if not isinstance(h, dict): continue
+                text = h.get("chunk_text") or h.get("memory") or h.get("text") or h.get("content") or ""
+                # distance-based score (rerank_score saturates near 1.0)
+                score = h.get("score") or (
+                    1 - h["distance"] if isinstance(h.get("distance"), (int, float)) else 0)
+                if "SOLVEONCE_JSON:" in text:
+                    hits.append({"memory": text, "score": min(float(score), 0.99),
+                                 "id": h.get("id"), "bucket": bucket})
         best, best_score = None, 0.0
         for h in hits:
             parsed = _parse_memory(h.get("memory", ""))
@@ -158,7 +176,10 @@ class SolveOnce:
                 f"SOLVEONCE_JSON:{json.dumps(record)}")
         saved = self.meko.remember(text, agent_id="resolver-agent",
                                    metadata={"kind": "incident-resolution", "key": sol["key"],
-                                             "fingerprint": record["fingerprint"]})
+                                             "fingerprint": record["fingerprint"],
+                                             "device_id": getattr(self.meko,"device_id",None),
+                                             "device_kind": getattr(self.meko,"device_kind",None),
+                                             "version": record.get("version",1)})
         trace.append({"agent": "resolver", "action": "solved+meko.memory_add",
                       "key": sol["key"], "source": saved["source"]})
         # More Meko surfaces, each labelled by source in the trace:
@@ -175,14 +196,22 @@ class SolveOnce:
                 mid = None
         art = self.meko.put_artifact(f"resolution-{record['key']}-v{record.get('version',1)}.json", record, self._conv)
         trace.append({"agent":"resolver","action":"meko.artifact_put","source":art["source"]})
+        ahash=(art.get("result") or {}).get("content_hash") or (art.get("result") or {}).get("hash")
+        ver=self.meko.get_artifact(ahash, self._conv)
+        trace.append({"agent":"reviewer","action":"meko.artifact_get-verify",
+                      "source":ver["source"],"verified":ver.get("verified")})
         kb = self.meko.upload_knowledge(f"runbook-{record['key']}.md",
-            f"# Runbook: {record['key']}\n\nIncident: {record['incident']}\n\nRoot cause: {sol['root_cause']}\n\nFix: {sol['fix']}\n\nVerification: {sol['verification']}\n", self._conv)
-        trace.append({"agent":"resolver","action":"meko.knowledgebase_upload","source":kb["source"]})
+            f"# Runbook: {record['key']}\n\nIncident: {record['incident']}\n\nRoot cause: {sol['root_cause']}\n\nFix: {sol['fix']}\n\nVerification: {sol['verification']}\n\nSOLVEONCE_JSON:{json.dumps(record)}\n", self._conv)
+        trace.append({"agent":"resolver","action":"meko.knowledgebase_upload+document_status",
+                      "source":kb["source"],"indexed":kb.get("indexed"),
+                      "document_state":kb.get("document_state")})
         prom = self.meko.promote([mid], self._conv)
         trace.append({"agent":"human","action":"meko.memory_promote-learning","source":prom["source"],"promoted":prom.get("promoted",0)})
         self.meko.log_conversation(self._conv, record["incident"],
             f"Resolved ({sol['key']}): {sol['fix']} Verified: {sol['verification']}")
         trace.append({"agent":"system","action":"meko.conversation_add_message"})
+        tt=self.meko.track_tokens(self._conv, 2400)
+        trace.append({"agent":"system","action":"meko.track_token_usage","source":tt["source"]})
         r = self._result(incident_id, record["incident"], record, reused=False,
                          score=score, trace=trace, t0=t0, steps=sol["steps"])
         r["status"] = "remembered"; return r

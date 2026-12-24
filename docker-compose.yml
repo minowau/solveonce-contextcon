@@ -1,0 +1,12 @@
+services:
+  solveonce:
+    build: .
+    ports: ["8099:8099"]
+    environment:
+      # Point at Meko Cloud or a host Meko; memory is shared across devices.
+      MEKO_BASE_URL: ${MEKO_BASE_URL:-http://host.docker.internal:7777}
+      MEKO_TOKEN: ${MEKO_TOKEN:-}
+      MEKO_DATAPACK: ${MEKO_DATAPACK:-solveonce-incidents}
+      SOLVEONCE_DEVICE_ID: ${SOLVEONCE_DEVICE_ID:-docker}
+      SOLVEONCE_TOKEN: ${SOLVEONCE_TOKEN:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]

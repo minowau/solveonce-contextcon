@@ -89,3 +89,31 @@ def test_human_reject_and_edit():
     ed = app.approve("INC-H5", edited_fix="Rotate logs daily; alert at 70%.")
     assert ed["fix"].startswith("Rotate logs")
     assert app.approve("INC-nope").get("error")
+
+def test_naive_vs_gated_false_reuse():
+    # The innovation claim: similarity alone false-reuses; the key gate doesn't.
+    import subprocess, json as _json
+    out = subprocess.run(["python3", "scripts/compare_baselines.py"],
+                         capture_output=True, text=True)
+    data = _json.loads(out.stdout)
+    rows = {r["system"]: r for r in data["results"]}
+    assert rows["solveonce"]["false_reuse"] == 0
+    assert rows["solveonce"]["correct_reuse"] == 20
+    assert rows["naive-similarity"]["false_reuse"] > 0
+    adv = {r["system"]: r for r in data["adversarial_results"]}
+    assert adv["solveonce"]["false_reuse"] == 0
+
+def test_meko_coverage_contract():
+    from solveonce.meko_client import MekoClient
+    # every non-destructive surface is wired; deletes/shares deliberately not
+    assert "context_search" in MekoClient.USED_TOOLS
+    assert "knowledgebase_document_status" in MekoClient.USED_TOOLS
+    assert "artifact_get" in MekoClient.USED_TOOLS
+    assert not any("delete" in t or "share" in t for t in MekoClient.USED_TOOLS)
+    c = MekoClient(base="http://127.0.0.1:9", token="x")
+    cov = c.coverage()
+    assert cov["source"] == "local-fallback"  # labelled, never faked
+
+def test_device_identity_stamped():
+    app = offline()
+    assert app.meko.device_id  # any device gets an identity for trace/metadata

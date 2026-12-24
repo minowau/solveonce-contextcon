@@ -1,0 +1,45 @@
+{
+  "dataset": "30 synthetic incidents (10 causes, 20 repeats) + 5 adversarial near-misses",
+  "note": "Local-fallback retrieval for ablation; token model labelled synthetic. External repos compared from published numbers in docs/benchmark-vs-repos.md.",
+  "results": [
+    {
+      "system": "no-memory",
+      "incidents": 30,
+      "reused": 0,
+      "correct_reuse": 0,
+      "false_reuse": 0,
+      "est_tokens": 72000,
+      "token_saving_pct": 0.0
+    },
+    {
+      "system": "naive-similarity",
+      "incidents": 30,
+      "reused": 24,
+      "correct_reuse": 10,
+      "false_reuse": 14,
+      "est_tokens": 22800,
+      "token_saving_pct": 68.3
+    },
+    {
+      "system": "solveonce",
+      "incidents": 30,
+      "reused": 20,
+      "correct_reuse": 20,
+      "false_reuse": 0,
+      "est_tokens": 31000,
+      "token_saving_pct": 56.9
+    }
+  ],
+  "adversarial_results": [
+    {
+      "system": "naive-similarity",
+      "adversarial": 5,
+      "false_reuse": 3
+    },
+    {
+      "system": "solveonce",
+      "adversarial": 5,
+      "false_reuse": 0
+    }
+  ]
+}
