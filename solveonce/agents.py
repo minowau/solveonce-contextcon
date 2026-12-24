@@ -8,6 +8,7 @@ Reviewer -> checks a reused fix still fits the new incident's fingerprint;
 from __future__ import annotations
 import hashlib, json, re, time
 from .meko_client import MekoClient
+from . import research
 
 # Deterministic synthetic resolver: stands in for an LLM/tool-using agent so
 # the benchmark is reproducible. Swap `solve()` for any model; the memory
@@ -77,6 +78,7 @@ class SolveOnce:
         self.meko = meko or MekoClient()
         self.threshold = threshold
         self.pending = {}   # incident_id -> proposed resolution awaiting a human
+        self.detectors = []  # SDO detectors compiled from approved resolutions
         self._conv = None
 
     def handle(self, incident: str, incident_id="INC-?", require_human=False) -> dict:
@@ -88,7 +90,17 @@ class SolveOnce:
             conv = self.meko.start_conversation("SolveOnce incident handling")
             self._conv = conv.get("conversation_id")
             trace.append({"agent":"system","action":"meko.conversation_create","source":conv["source"]})
-        # 1. Triage: memory first
+        # 0. SDO detector layer: zero-token predicates over text/telemetry.
+        stm = research.stm_state(incident)
+        det_hits = [research.run_detector(d, incident) for d in self.detectors]
+        fired = [d for d in det_hits if d["fired"]]
+        if fired:
+            trace.append({"agent":"detector","action":"sdo.detector-fired",
+                          "key":fired[0]["key"],"detector_tokens":0,
+                          "params":fired[0]["params"]})
+        candidates = research.contrastive_candidates(incident, PLAYBOOK)
+        margin = (candidates[0]["score"]-candidates[1]["score"]) if len(candidates)>1 else 1.0
+        # 1. Triage: memory first (OpsMem STM state in trace)
         hits = self.meko.search(incident, agent_id="triage-agent")
         trace.append({"agent": "triage", "action": "meko.context_search",
                       "hits": len(hits), "source": self.meko.source})
@@ -100,17 +112,27 @@ class SolveOnce:
         # 2. Reviewer: reuse only a confident, still-applicable match
         if best and best_score >= self.threshold:
             current = solve(incident)
+            res = research.resonance(stm, best, best_score)
             if current["key"] == best["key"]:
                 trace.append({"agent": "reviewer", "action": "reuse-approved",
-                              "score": best_score, "key": best["key"]})
+                              "score": best_score, "key": best["key"],
+                              "resonance": res["resonance"],
+                              "recall_tier": research.recall_tier(res["resonance"], margin),
+                              "candidates": candidates})
                 self.meko.log_conversation(self._conv, incident,
                     f"Reused verified fix ({best['key']}, score {best_score:.3f}): {best['fix']}")
                 trace.append({"agent":"system","action":"meko.conversation_add_message"})
                 r = self._result(incident_id, incident, best, reused=True,
                                  score=best_score, trace=trace, t0=t0, steps=2)
-                r["status"] = "reused"; return r
+                r.update({"status":"reused","resonance":res,
+                          "detector":fired[0] if fired else None,
+                          "phase_card":best.get("phase_card") or research.phase_card(best),
+                          "workflow":best.get("workflow") or research.induce_workflow(best),
+                          "recall_tier":research.recall_tier(res["resonance"], margin)})
+                return r
             trace.append({"agent": "reviewer", "action": "reuse-rejected-key-mismatch",
-                          "score": best_score})
+                          "score": best_score,
+                          "failure_lesson": research.lesson(best, "failure", "key mismatch")})
         # 3. Resolver: solve once; a human approves before it is remembered
         sol = solve(incident)
         record = {**sol, "incident": incident, "fingerprint": fingerprint(incident),
@@ -126,6 +148,10 @@ class SolveOnce:
         return self._remember(incident_id, record, trace, best_score, t0)
 
     def _remember(self, incident_id, record, trace, score, t0):
+        record = research.enrich(record, record["incident"], trace)
+        self.detectors = [d for d in self.detectors if d["key"] != record["key"]] + [record["detector"]]
+        trace.append({"agent":"resolver","action":"sdo.detector-compiled+awm.workflow-induced",
+                      "key":record["key"],"phase_card_tokens":record["phase_card"]["est_tokens"]})
         sol = record
         text = (f"Incident {incident_id}: {record['incident']}\nRoot cause: {sol['root_cause']}\n"
                 f"Fix: {sol['fix']}\nVerification: {sol['verification']}\n"
@@ -181,7 +207,8 @@ class SolveOnce:
             f"Human rejected proposed fix for {incident_id} ({item['record']['key']}): {reason}",
             agent_id="human-reviewer", metadata={"kind":"human-feedback","key":item["record"]["key"]})
         return {"incident_id": incident_id, "status": "rejected-not-remembered",
-                "reason": reason, "feedback_source": fb["source"]}
+                "reason": reason, "feedback_source": fb["source"],
+                "failure_lesson": research.lesson(item["record"], "failure", reason)}
 
     def _result(self, iid, incident, sol, reused, score, trace, t0, steps):
         # Synthetic token model, labelled as such everywhere it is shown:

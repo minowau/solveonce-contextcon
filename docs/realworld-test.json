@@ -1,0 +1,89 @@
+{
+  "scope": "live localhost service fault injection; not production users",
+  "memory_source": "local-fallback (Meko unreachable in CI); same code path, labelled",
+  "rows": [
+    {
+      "round": 1,
+      "service": "checkout-api",
+      "fault": "pool",
+      "key": "db-pool-exhaustion",
+      "reused": false,
+      "detector_fired": false,
+      "resonance": null,
+      "steps": 6,
+      "est_tokens": 2400,
+      "recovered_over_live_service": true,
+      "wall_ms": 33
+    },
+    {
+      "round": 1,
+      "service": "checkout-api",
+      "fault": "cache",
+      "key": "oom-leak",
+      "reused": false,
+      "detector_fired": false,
+      "resonance": null,
+      "steps": 6,
+      "est_tokens": 2400,
+      "recovered_over_live_service": true,
+      "wall_ms": 3
+    },
+    {
+      "round": 1,
+      "service": "checkout-api",
+      "fault": "auth",
+      "key": "auth-token",
+      "reused": false,
+      "detector_fired": false,
+      "resonance": null,
+      "steps": 6,
+      "est_tokens": 2400,
+      "recovered_over_live_service": true,
+      "wall_ms": 4
+    },
+    {
+      "round": 2,
+      "service": "payments-api",
+      "fault": "pool",
+      "key": "db-pool-exhaustion",
+      "reused": true,
+      "detector_fired": true,
+      "resonance": 0.844,
+      "steps": 2,
+      "est_tokens": 350,
+      "recovered_over_live_service": true,
+      "wall_ms": 1
+    },
+    {
+      "round": 2,
+      "service": "payments-api",
+      "fault": "cache",
+      "key": "oom-leak",
+      "reused": true,
+      "detector_fired": true,
+      "resonance": 0.835,
+      "steps": 2,
+      "est_tokens": 350,
+      "recovered_over_live_service": true,
+      "wall_ms": 2
+    },
+    {
+      "round": 2,
+      "service": "payments-api",
+      "fault": "auth",
+      "key": "auth-token",
+      "reused": true,
+      "detector_fired": true,
+      "resonance": 0.904,
+      "steps": 2,
+      "est_tokens": 350,
+      "recovered_over_live_service": true,
+      "wall_ms": 1
+    }
+  ],
+  "all_recovered": true,
+  "round2_all_reused": true,
+  "round2_detector_fired": 3,
+  "steps_round1": 18,
+  "steps_round2": 6
+}

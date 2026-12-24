@@ -54,7 +54,8 @@ meko start
 # 2. SolveOnce (Python 3.10+, stdlib only)
 python3 app.py            # dashboard: http://127.0.0.1:8099
 python3 scripts/benchmark.py
-python3 -m pytest tests -q   # 11 tests: reuse, threshold, key-mismatch, fallback labelling, trace
+python3 -m pytest tests -q   # 17 tests incl. research mechanisms
+python3 scripts/realworld_test.py  # live fault-injection recovery test
 ```
 
 Config via env: `MEKO_BASE_URL` (default `http://127.0.0.1:7777`),
@@ -99,14 +100,42 @@ presented as a Meko run.
   no Postgres claim is made; structured state lives in memory metadata +
   artifacts instead.
 
+## Research cornerstone
+
+Built on six recent papers, implemented (not just cited) in
+[`solveonce/research.py`](solveonce/research.py) — full map in
+[docs/research.md](docs/research.md):
+
+- **SDO** (arXiv:2610.14547) — approved fixes compile **zero-token detectors**
+  (signal predicate + negative guards) that fire before any model/search cost
+- **OpsMem** (arXiv:2607.11357) — STM diagnostic state × LTM Meko experience,
+  reuse gated by **cross-memory resonance**, not raw similarity
+- **REM** (arXiv:2610.27377) — store a ~100-token **phase card**, recall the
+  full record only behind a struggle gate, **forget** by usefulness decay
+- **ReasoningBank** (arXiv:2509.25140) — lessons from successes **and
+  failures**; contrastive candidate margin gates recall depth
+- **Agent Workflow Memory** (ICML 2025) — parameterized **workflow induction**
+  (`{service}` variables, not instance values)
+- **G-Memory** (arXiv:2506.07398) — **insight / query / interaction** tiers on
+  every memory, shared across the three agents
+
+Real-world check: `python3 scripts/realworld_test.py` injects faults into a
+live local service, applies the remembered fix, verifies recovery — round 2
+(fresh service): 3/3 reused, detectors 3/3, steps 18 → 6
+([docs/realworld-test.json](docs/realworld-test.json); localhost scope,
+labelled, not production users).
+
+Live demo: https://minowau.github.io/solveonce-contextcon/ (browser-local
+memory, labelled; run `app.py` + Meko for the full shared-datapack version).
+
 ## Judging map
 
 | Criterion | Weight | Where it shows |
 |---|---:|---|
 | Use of Meko | 30% | `context_search`, `memory_add`, conversations, knowledge runbooks, artifacts, `memory_promote` learning, metrics, second-MCP-client proof ([guide](docs/meko-mcp.md), [proof](docs/mcp-proof.json)) |
 | Impact | 25% | 20/20 repeats reused; human approve/edit/reject loop; est. tokens −56.9% labelled synthetic model |
-| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 11 tests + CI |
-| Innovation | 15% | Three agents, one memory; reviewer rejects stale/key-mismatched reuse |
+| Technical | 20% | Score + key gated reuse, decision traces, labelled fallback, 17 tests + CI |
+| Innovation | 15% | Six-paper composition: SDO detectors + OpsMem resonance + REM lifecycle + ReasoningBank failure lessons + AWM workflows + G-Memory tiers ([docs/research.md](docs/research.md)) |
 | Presentation | 10% | Dashboard, captioned 96s demo, deck, metrics chart + table |
 
 ## Layout

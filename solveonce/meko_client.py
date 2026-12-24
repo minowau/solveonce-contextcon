@@ -82,7 +82,10 @@ class MekoClient:
             q = _tokens(query); scored = []
             for m in self._fallback:
                 t = _tokens(m["memory"])
-                score = len(q & t) / max(1, len(q | t))
+                # REM: retrieve on the compact phase-card/head, not the raw record
+                head = m["memory"].split("SOLVEONCE_JSON:")[0]
+                t = _tokens(head)
+                score = len(q & t) / max(1, len(q))
                 if score > 0.05:
                     scored.append({**m, "score": round(score, 3)})
             return sorted(scored, key=lambda x: -x["score"])[:limit]
