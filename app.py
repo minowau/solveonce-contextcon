@@ -1,0 +1,83 @@
+"""SolveOnce dashboard. Stdlib only: python3 app.py -> http://127.0.0.1:8099"""
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from solveonce import SolveOnce
+
+APP = SolveOnce()
+ROOT = Path(__file__).parent
+HISTORY = []
+
+PAGE = """<!doctype html><html><head><meta charset=utf-8><title>SolveOnce — Never Solve It Twice</title>
+<style>body{font-family:system-ui;margin:0;background:#0b1020;color:#e8ecf8}main{max-width:920px;margin:auto;padding:32px}
+h1{font-size:42px;margin:0}.sub{color:#9fb0d8}textarea{width:100%;height:90px;border-radius:12px;padding:14px;font-size:16px}
+button{background:#6c5cff;color:#fff;border:0;padding:13px 22px;border-radius:12px;font-size:16px;cursor:pointer;margin:6px 6px 0 0}
+.card{background:#151c36;border:1px solid #2a3560;border-radius:16px;padding:20px;margin-top:18px;white-space:pre-wrap}
+.badge{display:inline-block;padding:4px 12px;border-radius:99px;background:#123d2b;color:#5eead4}
+.badge.fresh{background:#3d2b12;color:#fbbf24}.stats{display:flex;gap:14px;flex-wrap:wrap}.stat{background:#151c36;border-radius:14px;padding:16px;min-width:150px}
+.stat b{font-size:28px;display:block}</style></head><body><main>
+<h1>SolveOnce</h1><p class=sub>Never solve it twice. Triage, Resolver and Reviewer agents share one
+<b>Meko</b> datapack — the second time an incident appears, the verified fix is reused, not re-derived.
+ContextCon: Remember Everything · Challenge 2.</p>
+<div class=stats id=stats></div>
+<p><textarea id=inc>Checkout API failing: database connection pool exhausted, too many connections waiting</textarea></p>
+<button onclick=run()>Handle incident</button>
+<button onclick=demo()>Run 30-incident synthetic demo</button>
+<div id=out></div>
+<script>
+async function j(u,o){const r=await fetch(u,o);return r.json()}
+function show(r){document.getElementById('out').innerHTML=
+ `<div class=card><span class="badge ${r.reused_memory?'':'fresh'}">${r.reused_memory?'♻ REUSED FROM MEKO MEMORY':'🆕 SOLVED FRESH + REMEMBERED'}</span>
+ <h3>${r.incident_id} · ${r.key} · memory score ${r.memory_score}</h3>
+ <b>Root cause:</b> ${r.root_cause}\\n<b>Fix:</b> ${r.fix}\\n<b>Verification:</b> ${r.verification}
+ \\n<b>Est. tokens:</b> ${r.est_tokens} · <b>steps:</b> ${r.agent_steps} · <b>${r.latency_ms} ms</b> · source: ${r.memory_source}
+ \\n<b>Decision trace:</b> ${r.decision_trace.map(t=>t.agent+':'+t.action).join(' → ')}</div>`}
+async function stats(){const s=await j('/api/stats');document.getElementById('stats').innerHTML=
+ [['Handled',s.handled],['Reused',s.reused],['Reuse %',s.reuse_pct],['Est. tokens saved',s.tokens_saved],['Meko',s.meko?'connected':'fallback']]
+ .map(x=>`<div class=stat><b>${x[1]}</b>${x[0]}</div>`).join('')}
+async function run(){show(await j('/api/handle',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({incident:document.getElementById('inc').value})}));stats()}
+async function demo(){const d=await j('/api/demo',{method:'POST'});show(d.last);stats();
+ document.getElementById('out').innerHTML+=`<div class=card>${JSON.stringify(d.metrics,null,2)}</div>`}
+stats()</script></main></body></html>"""
+
+class H(BaseHTTPRequestHandler):
+    def _json(self, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        if self.path == "/api/stats":
+            reused = sum(r["reused_memory"] for r in HISTORY)
+            self._json({"handled": len(HISTORY), "reused": reused,
+                        "reuse_pct": round(100*reused/len(HISTORY), 1) if HISTORY else 0,
+                        "tokens_saved": reused * (2400-350), "meko": APP.meko.health()["meko"]})
+        elif self.path == "/api/health":
+            self._json(APP.meko.health())
+        else:
+            body = PAGE.encode(); self.send_response(200)
+            self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
+        if self.path == "/api/handle":
+            r = APP.handle(payload.get("incident", ""), f"INC-{len(HISTORY)+1:03d}")
+            HISTORY.append(r); self._json(r)
+        elif self.path == "/api/demo":
+            incidents = json.loads((ROOT / "data/incidents.json").read_text())
+            results = [APP.handle(i["text"], i["id"]) for i in incidents]
+            HISTORY.extend(results)
+            reused = sum(r["reused_memory"] for r in results)
+            self._json({"last": results[-1], "metrics": {
+                "dataset": "synthetic 30 incidents / 10 root causes",
+                "reused": reused, "reuse_pct": round(100*reused/len(results), 1),
+                "est_tokens": sum(r["est_tokens"] for r in results),
+                "est_tokens_baseline": len(results)*2400}})
+        else:
+            self.send_response(404); self.end_headers()
+    def log_message(self, *a): pass
+
+if __name__ == "__main__":
+    print("SolveOnce on http://127.0.0.1:8099  Meko:", APP.meko.health())
+    HTTPServer(("127.0.0.1", 8099), H).serve_forever()

@@ -1,0 +1,859 @@
+{
+  "metrics": {
+    "dataset": "synthetic: 30 incidents, 10 unique root causes, 20 paraphrased repeats",
+    "memory_source": "meko",
+    "incidents": 30,
+    "solved_fresh": 10,
+    "reused_from_memory": 20,
+    "reuse_rate_pct": 66.7,
+    "est_tokens_baseline_no_memory": 72000,
+    "est_tokens_solveonce": 31000,
+    "est_token_saving_pct": 56.9,
+    "agent_steps_baseline": 180,
+    "agent_steps_solveonce": 100,
+    "avg_latency_ms": 145,
+    "note": "Token/step figures are a synthetic cost model; reuse/scores/latency measured."
+  },
+  "results": [
+    {
+      "incident_id": "INC-001",
+      "incident": "Checkout API failing: database connection pool exhausted, too many connections waiting",
+      "reused_memory": false,
+      "memory_score": 0.0,
+      "key": "db-pool-exhaustion",
+      "root_cause": "Pool size below peak concurrency; leaked connections from unclosed cursors.",
+      "fix": "Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%.",
+      "verification": "Load test at peak concurrency: zero pool-wait timeouts for 30 min.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 863,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 0,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "db-pool-exhaustion",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-002",
+      "incident": "Worker pod OOM killed again, heap keeps growing, suspected memory leak",
+      "reused_memory": false,
+      "memory_score": 0.317,
+      "key": "oom-leak",
+      "root_cause": "Unbounded in-memory cache grows until the container is OOM-killed.",
+      "fix": "Bound the cache (LRU, 10k entries), stream large payloads, set memory limit alert at 75%.",
+      "verification": "Soak test 2h: heap plateaus, no OOM kill.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 209,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 1,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "oom-leak",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-003",
+      "incident": "Payments webhook TLS certificate expired, SSL handshake failing",
+      "reused_memory": false,
+      "memory_score": 0.196,
+      "key": "tls-expiry",
+      "root_cause": "Certificate expired because renewal job silently failed.",
+      "fix": "Renew cert, automate renewal with 30/14/7-day expiry alerts, pin renewal to CI check.",
+      "verification": "TLS handshake succeeds; expiry monitor green.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 190,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 2,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "tls-expiry",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-004",
+      "incident": "Users in EU get NXDOMAIN, DNS name resolution failing for api host",
+      "reused_memory": false,
+      "memory_score": 0.231,
+      "key": "dns-stale",
+      "root_cause": "Stale DNS record after service migration; old IP still cached.",
+      "fix": "Update record to new endpoint, lower TTL to 60s during migration, flush resolver caches.",
+      "verification": "dig returns new IP from three regions.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 193,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 3,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "dns-stale",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-005",
+      "incident": "Log volume disk full, no space left on device on app server",
+      "reused_memory": false,
+      "memory_score": 0.226,
+      "key": "disk-full",
+      "root_cause": "Log rotation disabled; debug logs filled the volume.",
+      "fix": "Enable rotation (daily, keep 7), compress, alert at 80% disk, purge old debug logs.",
+      "verification": "Disk below 60%; rotation verified next cycle.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 193,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 1,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "disk-full",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-006",
+      "incident": "Internal service calls return 401 unauthorized, auth token expired",
+      "reused_memory": false,
+      "memory_score": 0.177,
+      "key": "auth-token",
+      "root_cause": "Service token expired; rotation was manual and missed.",
+      "fix": "Rotate token, move to short-lived tokens with automatic refresh, alert 7 days pre-expiry.",
+      "verification": "Authenticated calls succeed; refresh observed in logs.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 204,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 4,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "auth-token",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-007",
+      "incident": "Orders page slow query timeout, full table scan on orders table",
+      "reused_memory": false,
+      "memory_score": 0.18,
+      "key": "slow-query",
+      "root_cause": "Missing index forces full table scan as the table grows.",
+      "fix": "Add composite index on filter+sort columns, batch N+1 lookups, add query-time alert.",
+      "verification": "p95 query time back under 200ms.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 192,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "slow-query",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-008",
+      "incident": "Notification queue backlog growing, consumer lag and dead letter messages rising",
+      "reused_memory": false,
+      "memory_score": 0.237,
+      "key": "queue-backlog",
+      "root_cause": "Consumer slower than producer after payload size grew; retries amplify load.",
+      "fix": "Scale consumers, add backpressure + jittered retries, dead-letter poison messages.",
+      "verification": "Lag drains to zero; DLQ rate normal.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 124,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "queue-backlog",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-009",
+      "incident": "New deploy crashloop, pods restart repeatedly after release",
+      "reused_memory": false,
+      "memory_score": 0.314,
+      "key": "bad-deploy",
+      "root_cause": "New release crash-loops on a missing env var in one environment.",
+      "fix": "Roll back, add startup config validation, gate deploys on config diff check.",
+      "verification": "Pods ready; error rate at baseline.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 177,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "bad-deploy",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-010",
+      "incident": "Third party API returning 429 rate limit, client throttled",
+      "reused_memory": false,
+      "memory_score": 0.247,
+      "key": "rate-limit",
+      "root_cause": "Client retries without backoff and trips the provider rate limit.",
+      "fix": "Exponential backoff with jitter, respect Retry-After, cache hot responses.",
+      "verification": "429 rate near zero over 1h.",
+      "agent_steps": 6,
+      "est_tokens": 2400,
+      "latency_ms": 305,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "resolver",
+          "action": "solved+meko.memory_add",
+          "key": "rate-limit",
+          "source": "meko"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-011",
+      "incident": "Again checkout errors, connection pool exhausted under peak traffic",
+      "reused_memory": true,
+      "memory_score": 0.767,
+      "key": "db-pool-exhaustion",
+      "root_cause": "Pool size below peak concurrency; leaked connections from unclosed cursors.",
+      "fix": "Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%.",
+      "verification": "Load test at peak concurrency: zero pool-wait timeouts for 30 min.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 36,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7672615257234443,
+          "key": "db-pool-exhaustion"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-012",
+      "incident": "Image worker out of memory, OOM kill every few hours",
+      "reused_memory": true,
+      "memory_score": 0.736,
+      "key": "oom-leak",
+      "root_cause": "Unbounded in-memory cache grows until the container is OOM-killed.",
+      "fix": "Bound the cache (LRU, 10k entries), stream large payloads, set memory limit alert at 75%.",
+      "verification": "Soak test 2h: heap plateaus, no OOM kill.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 93,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7362181780019872,
+          "key": "oom-leak"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-013",
+      "incident": "SSL cert expired on webhook endpoint, TLS errors in logs",
+      "reused_memory": true,
+      "memory_score": 0.796,
+      "key": "tls-expiry",
+      "root_cause": "Certificate expired because renewal job silently failed.",
+      "fix": "Renew cert, automate renewal with 30/14/7-day expiry alerts, pin renewal to CI check.",
+      "verification": "TLS handshake succeeds; expiry monitor green.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 167,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7961501017909691,
+          "key": "tls-expiry"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-014",
+      "incident": "DNS resolution failing intermittently, NXDOMAIN for service host",
+      "reused_memory": true,
+      "memory_score": 0.789,
+      "key": "dns-stale",
+      "root_cause": "Stale DNS record after service migration; old IP still cached.",
+      "fix": "Update record to new endpoint, lower TTL to 60s during migration, flush resolver caches.",
+      "verification": "dig returns new IP from three regions.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 102,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7886991532406782,
+          "key": "dns-stale"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-015",
+      "incident": "Disk full alert on app server, inode usage critical, no space",
+      "reused_memory": true,
+      "memory_score": 0.736,
+      "key": "disk-full",
+      "root_cause": "Log rotation disabled; debug logs filled the volume.",
+      "fix": "Enable rotation (daily, keep 7), compress, alert at 80% disk, purge old debug logs.",
+      "verification": "Disk below 60%; rotation verified next cycle.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 95,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7355263881189378,
+          "key": "disk-full"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-016",
+      "incident": "401 unauthorized from billing service, token expired again",
+      "reused_memory": true,
+      "memory_score": 0.713,
+      "key": "auth-token",
+      "root_cause": "Service token expired; rotation was manual and missed.",
+      "fix": "Rotate token, move to short-lived tokens with automatic refresh, alert 7 days pre-expiry.",
+      "verification": "Authenticated calls succeed; refresh observed in logs.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 23,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.712720981811531,
+          "key": "auth-token"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-017",
+      "incident": "Slow query on orders, N+1 lookups and query timeout at p95",
+      "reused_memory": true,
+      "memory_score": 0.806,
+      "key": "slow-query",
+      "root_cause": "Missing index forces full table scan as the table grows.",
+      "fix": "Add composite index on filter+sort columns, batch N+1 lookups, add query-time alert.",
+      "verification": "p95 query time back under 200ms.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 86,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.8063793268434903,
+          "key": "slow-query"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-018",
+      "incident": "Queue consumer lag spiking, backlog not draining, dead letter queue growing",
+      "reused_memory": true,
+      "memory_score": 0.798,
+      "key": "queue-backlog",
+      "root_cause": "Consumer slower than producer after payload size grew; retries amplify load.",
+      "fix": "Scale consumers, add backpressure + jittered retries, dead-letter poison messages.",
+      "verification": "Lag drains to zero; DLQ rate normal.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 91,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7978144092363695,
+          "key": "queue-backlog"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-019",
+      "incident": "Deploy rollback needed, crashloop backoff on new pods",
+      "reused_memory": true,
+      "memory_score": 0.659,
+      "key": "bad-deploy",
+      "root_cause": "New release crash-loops on a missing env var in one environment.",
+      "fix": "Roll back, add startup config validation, gate deploys on config diff check.",
+      "verification": "Pods ready; error rate at baseline.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 32,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.6588324464753441,
+          "key": "bad-deploy"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-020",
+      "incident": "429 throttling from provider, rate limit hit by retry storm",
+      "reused_memory": true,
+      "memory_score": 0.725,
+      "key": "rate-limit",
+      "root_cause": "Client retries without backoff and trips the provider rate limit.",
+      "fix": "Exponential backoff with jitter, respect Retry-After, cache hot responses.",
+      "verification": "429 rate near zero over 1h.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 93,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.72480303997922,
+          "key": "rate-limit"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-021",
+      "incident": "Database too many connections, pool exhausted during sale",
+      "reused_memory": true,
+      "memory_score": 0.715,
+      "key": "db-pool-exhaustion",
+      "root_cause": "Pool size below peak concurrency; leaked connections from unclosed cursors.",
+      "fix": "Raise pool to 2x peak concurrency, close cursors in finally, add pool-wait timeout + alert at 80%.",
+      "verification": "Load test at peak concurrency: zero pool-wait timeouts for 30 min.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 86,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7152544015105692,
+          "key": "db-pool-exhaustion"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-022",
+      "incident": "Heap memory leak returns, worker OOM killed overnight",
+      "reused_memory": true,
+      "memory_score": 0.85,
+      "key": "oom-leak",
+      "root_cause": "Unbounded in-memory cache grows until the container is OOM-killed.",
+      "fix": "Bound the cache (LRU, 10k entries), stream large payloads, set memory limit alert at 75%.",
+      "verification": "Soak test 2h: heap plateaus, no OOM kill.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 25,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.8496803441707885,
+          "key": "oom-leak"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-023",
+      "incident": "Certificate expired warning became outage, TLS handshake failure",
+      "reused_memory": true,
+      "memory_score": 0.705,
+      "key": "tls-expiry",
+      "root_cause": "Certificate expired because renewal job silently failed.",
+      "fix": "Renew cert, automate renewal with 30/14/7-day expiry alerts, pin renewal to CI check.",
+      "verification": "TLS handshake succeeds; expiry monitor green.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 94,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7048227078417069,
+          "key": "tls-expiry"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-024",
+      "incident": "Name resolution DNS errors after migration, stale record suspected",
+      "reused_memory": true,
+      "memory_score": 0.813,
+      "key": "dns-stale",
+      "root_cause": "Stale DNS record after service migration; old IP still cached.",
+      "fix": "Update record to new endpoint, lower TTL to 60s during migration, flush resolver caches.",
+      "verification": "dig returns new IP from three regions.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 92,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.8133263153364952,
+          "key": "dns-stale"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-025",
+      "incident": "No space left, disk full from logs again",
+      "reused_memory": true,
+      "memory_score": 0.762,
+      "key": "disk-full",
+      "root_cause": "Log rotation disabled; debug logs filled the volume.",
+      "fix": "Enable rotation (daily, keep 7), compress, alert at 80% disk, purge old debug logs.",
+      "verification": "Disk below 60%; rotation verified next cycle.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 94,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7615546575857837,
+          "key": "disk-full"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-026",
+      "incident": "Auth failing 401, service token expired silently",
+      "reused_memory": true,
+      "memory_score": 0.747,
+      "key": "auth-token",
+      "root_cause": "Service token expired; rotation was manual and missed.",
+      "fix": "Rotate token, move to short-lived tokens with automatic refresh, alert 7 days pre-expiry.",
+      "verification": "Authenticated calls succeed; refresh observed in logs.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 91,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7474481478705955,
+          "key": "auth-token"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-027",
+      "incident": "Full table scan slow query hurting checkout",
+      "reused_memory": true,
+      "memory_score": 0.742,
+      "key": "slow-query",
+      "root_cause": "Missing index forces full table scan as the table grows.",
+      "fix": "Add composite index on filter+sort columns, batch N+1 lookups, add query-time alert.",
+      "verification": "p95 query time back under 200ms.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 99,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7422356531297757,
+          "key": "slow-query"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-028",
+      "incident": "Consumer lag backlog in notifications queue",
+      "reused_memory": true,
+      "memory_score": 0.772,
+      "key": "queue-backlog",
+      "root_cause": "Consumer slower than producer after payload size grew; retries amplify load.",
+      "fix": "Scale consumers, add backpressure + jittered retries, dead-letter poison messages.",
+      "verification": "Lag drains to zero; DLQ rate normal.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 27,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7718083443443344,
+          "key": "queue-backlog"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-029",
+      "incident": "Pods restart crashloop after deploy to staging",
+      "reused_memory": true,
+      "memory_score": 0.828,
+      "key": "bad-deploy",
+      "root_cause": "New release crash-loops on a missing env var in one environment.",
+      "fix": "Roll back, add startup config validation, gate deploys on config diff check.",
+      "verification": "Pods ready; error rate at baseline.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 98,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.8276881011184111,
+          "key": "bad-deploy"
+        }
+      ]
+    },
+    {
+      "incident_id": "INC-030",
+      "incident": "Rate limit 429s from maps API, throttled clients",
+      "reused_memory": true,
+      "memory_score": 0.734,
+      "key": "rate-limit",
+      "root_cause": "Client retries without backoff and trips the provider rate limit.",
+      "fix": "Exponential backoff with jitter, respect Retry-After, cache hot responses.",
+      "verification": "429 rate near zero over 1h.",
+      "agent_steps": 2,
+      "est_tokens": 350,
+      "latency_ms": 170,
+      "memory_source": "meko",
+      "decision_trace": [
+        {
+          "agent": "triage",
+          "action": "meko.context_search",
+          "hits": 5,
+          "source": "meko"
+        },
+        {
+          "agent": "reviewer",
+          "action": "reuse-approved",
+          "score": 0.7341540716085986,
+          "key": "rate-limit"
+        }
+      ]
+    }
+  ]
+}
