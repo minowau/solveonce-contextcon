@@ -8,5 +8,6 @@ from .agents import SolveOnce, solve, fingerprint
 from .agent import SolveOnceAgent
 from .meko_client import MekoClient
 from .support import group_tickets, copilot_brief
-__all__ = ["SolveOnce", "SolveOnceAgent", "MekoClient", "solve",
+__version__ = "1.1.0"
+__all__ = ["__version__", "SolveOnce", "SolveOnceAgent", "MekoClient", "solve",
            "fingerprint", "group_tickets", "copilot_brief"]

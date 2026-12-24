@@ -17,7 +17,7 @@ def main(argv=None):
     ap.add_argument("--proof", action="store_true", help="run Challenge-2 proof (scripts/proof.py)")
     a = ap.parse_args(argv)
     if a.serve:
-        import runpy; runpy.run_path("app.py", run_name="__main__"); return 0
+        from .server import main as serve; serve(); return 0
     app = SolveOnce()
     if a.coverage: print(json.dumps(app.meko.coverage(app._conv), indent=2)); return 0
     if a.metrics: print(json.dumps(app.meko.metrics(), indent=2, default=str)); return 0

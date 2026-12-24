@@ -3,3 +3,7 @@ __pycache__/
 .solveonce-memory.json
 assets/solveonce-source.zip
 assets/_video/
+dist/
+*.tgz
+build/
+*.egg-info/

@@ -14,3 +14,9 @@ jobs:
       - run: python scripts/compare_baselines.py
       - run: python scripts/proof.py --offline
       - run: python scripts/demo_embed.py --offline
+      # packaging smoke: downloadable handler installs + widget parses
+      - uses: actions/setup-node@v4
+        with: {node-version: "20"}
+      - run: node --check embed/solveonce-widget.js
+      - run: npm pack --dry-run
+      - run: pip install . && python -c "import solveonce; print(solveonce.__version__)"

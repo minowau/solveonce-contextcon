@@ -31,9 +31,14 @@ reuses a verified fix or escalates, executes through your tools, and
 every approved fix teaches every other agent/site.
 
 ```html
-<!-- any website, two lines -->
-<script src="https://YOUR-HOST/widget.js" data-api="https://YOUR-HOST"></script>
+<!-- any predefined website, ONE line (API derived from script origin) -->
+<script src="https://YOUR-HOST/widget.js"></script>
 ```
+Downloadable handler — pip wheel / npm tarball / widget bundle on the
+[GitHub release](https://github.com/minowau/solveonce-contextcon/releases),
+`pip install git+https://github.com/minowau/solveonce-contextcon`,
+`npm install github:minowau/solveonce-contextcon`:
+**[docs/handler.md](docs/handler.md)** (config, server env, verify steps).
 ```python
 from solveonce import SolveOnceAgent
 agent = SolveOnceAgent(name="support-bot", require_human=True)
@@ -41,8 +46,8 @@ agent.register_tool("apply_fix", my_real_fix_function, mutating=True)
 agent.run("database connection pool khatm ho gaya")  # Hindi in, fix out
 ```
 
-Widget + React component + Python SDK (`pip install git+…`) + REST API
-(CORS) + MCP + CLI: **[docs/embed.md](docs/embed.md)** ·
+Widget + React component + Python SDK + REST API (CORS) + MCP + CLI:
+**[docs/handler.md](docs/handler.md)** · [docs/embed.md](docs/embed.md) ·
 live other-website demo at `/embed-demo` · cross-agent learning demo
 `scripts/demo_embed.py`.
 

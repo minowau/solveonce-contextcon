@@ -3,11 +3,14 @@
 One agent component, four ways in. Every surface shares the same Meko
 datapack, so a fix approved on one site/agent/language is reused by all.
 
-## 1. Any website — two lines (widget)
+## 1. Any website — one line (widget)
+
+Download/install routes, full config table and verify steps:
+[handler.md](handler.md).
 
 ```html
-<script src="https://YOUR-SOLVEONCE-HOST/widget.js"
-        data-api="https://YOUR-SOLVEONCE-HOST" data-title="Support"></script>
+<script src="https://YOUR-SOLVEONCE-HOST/widget.js"></script>
+<!-- optional: data-title data-agent data-lang data-position data-color data-token -->
 ```
 
 Floating support button, Shadow DOM (no CSS collisions), zero

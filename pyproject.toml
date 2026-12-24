@@ -4,15 +4,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "solveonce"
-version = "1.0.0"
+version = "1.1.0"
 description = "Embeddable support agent with shared Meko memory: solve once, reuse the verified fix everywhere."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
+keywords = ["agent","support","meko","memory","embed","widget","mcp"]
+classifiers = ["License :: OSI Approved :: MIT License","Programming Language :: Python :: 3"]
+
+[project.urls]
+Homepage = "https://github.com/minowau/solveonce-contextcon"
+Releases = "https://github.com/minowau/solveonce-contextcon/releases"
 
 [project.scripts]
 solveonce = "solveonce.__main__:main"
 
 [tool.setuptools]
 packages = ["solveonce"]
+
+[tool.setuptools.package-data]
+solveonce = ["assets/embed/*", "assets/data/*"]
